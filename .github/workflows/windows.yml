@@ -29,7 +29,7 @@ jobs:
       matrix: ${{ steps.matrix.outputs.matrix }}
     steps:
       - id: matrix
-        uses: php/php-windows-builder/extension-matrix@29352c0ef9e8ce65264ea9e287881a6f7758a953 # 1.9.0
+        uses: php/php-windows-builder/extension-matrix@227d3cb94e4fd9e9ab9459020df2394ee9a00eb4 # 1.10.0
         with:
           extension-url: ${{ github.event.repository.html_url }}
           php-version-list: '8.1, 8.2, 8.3, 8.4, 8.5, 8.6'
