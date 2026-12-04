@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-04
+
 ### Added
 - ExcelSheet::rowOutlineLevel() and ExcelSheet::colOutlineLevel() return the grouping level of a row or column: 0 when ungrouped, 1 or more for each nesting level. Requires LibXL 5.3.0.
 - ExcelBook::setLoadCallback() calls a PHP callable with the percentage loaded while any load method reads a workbook; `$step_bytes` (default 10240) sets how often. A callback that throws makes the load fail with that exception and leaves the book unchanged. The callback cannot switch fibers, reinitialize the book with __construct(), or call setLocale() on it. Requires LibXL 5.3.0.
@@ -896,7 +898,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.8] - 2010-08-01
 	* Initial Release
 
-[Unreleased]: https://github.com/iliaal/php_excel/compare/2.10.0...HEAD
+[Unreleased]: https://github.com/iliaal/php_excel/compare/3.0.0...HEAD
+[3.0.0]: https://github.com/iliaal/php_excel/releases/tag/3.0.0
 [2.10.0]: https://github.com/iliaal/php_excel/releases/tag/2.10.0
 [2.9.1]: https://github.com/iliaal/php_excel/releases/tag/2.9.1
 [2.9.0]: https://github.com/iliaal/php_excel/releases/tag/2.9.0

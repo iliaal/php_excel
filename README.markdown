@@ -19,6 +19,11 @@ The PIE and manual commands below build the extension from source. Source
 builds require [LibXL](https://www.libxl.com/) headers version 4.6.0 or later
 and the corresponding library. Some APIs require a newer LibXL version.
 
+LibXL 5.3.0 changed font sizes from integers to doubles, so an extension built
+against LibXL headers older than 5.3.0 does not work with LibXL 5.3.0 or later,
+and the reverse. When the two don't match, the extension disables itself with a
+startup warning. Rebuild it whenever you upgrade LibXL across 5.3.0.
+
 Via [PIE](https://github.com/php/pie) (PHP Foundation's PECL successor):
 
 ```bash
@@ -49,9 +54,9 @@ Check the assets for the [release you want](https://github.com/iliaal/php_excel/
 and select the archive matching your PHP minor version, architecture (x86 or
 x64), and thread-safety mode (TS or NTS). Release
 [2.10.0](https://github.com/iliaal/php_excel/releases/tag/2.10.0) publishes all
-four variants for each PHP minor from 8.1 through 8.6. The LibXL header minimum
-above applies to source builds, not to the runtime compatibility of the
-published DLLs.
+four variants for each PHP minor from 8.1 through 8.6. The published DLLs are
+built against LibXL 5.3.0 and need a `libxl.dll` from 5.3.0 or later; with an
+older `libxl.dll` they disable themselves with a startup warning.
 
 ## 🛠️ Getting started
 

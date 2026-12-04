@@ -1,7 +1,7 @@
 # /release-ext library-freshness gate. Schema: ~/.claude/commands/release-ext.md
-# detected from .release-config (--with-libxl-libdir=$HOME/ai/libxl-5.2.0.1/lib64)
+# detected from .release-config (--with-libxl-libdir=$HOME/ai/libxl-5.3.0/lib64)
 
-pinned: 5.2.0.1
+pinned: 5.3.0
 resolver: html
 url: https://www.libxl.com/download.html
 # Capture the full download version including the optional 4th build component
@@ -9,4 +9,4 @@ url: https://www.libxl.com/download.html
 # shipped a transient 3-arg xlAutoFilterGetSort that 5.2.0.1 reverted to 2-arg,
 # so we pin the exact build, not just X.Y.Z.
 version_regex: "libxl-lin-([0-9]+\\.[0-9]+\\.[0-9]+(?:\\.[0-9]+)?)\\.tar\\.gz"
-note: "Closed-source commercial; download page is the only version source. Linked, not vendored. 5.2.x methods (data validation reader, table isAutoFilter/removeFilter) added this release; built+tested on PHP 8.3/8.4/8.5 against 5.2.0.1, guard-compiled against 5.1.0 and 4.6.0. NB: bare 5.2.0 had a transient 3-arg getSort reverted in 5.2.0.1 — target the .1 build."
+note: "Closed-source commercial; download page is the only version source. Linked, not vendored. 5.3.0 changed font sizes from int to double under unchanged symbol names: the extension disables itself when its headers and the loaded library straddle 5.3.0. Release 3.0.0 built+tested against 5.3.0; CI keeps 5.2.0.1, 5.1.0 and 4.6.0 lanes."
