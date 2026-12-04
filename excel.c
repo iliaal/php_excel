@@ -11330,8 +11330,39 @@ EXCEL_METHOD(Table, setColumnName)
 
 /* {{{ PHP_MINIT_FUNCTION
  */
+/* libxl 5.3.0 changed font sizes from int to double in xlBookDefaultFont(),
+ * xlBookSetDefaultFont(), xlFontSize() and xlFontSetSize(). The symbol names
+ * did not change, so a module built against headers on one side of 5.3.0 and
+ * loaded with a library from the other side links cleanly, then corrupts the
+ * stack and returns garbage font sizes. */
+static int php_excel_runtime_libxl_version;
+
+static zend_result php_excel_check_runtime_libxl(void)
+{
+	BookHandle probe = xlCreateBook();
+
+	if (!probe) {
+		return SUCCESS;
+	}
+	php_excel_runtime_libxl_version = xlBookVersion(probe);
+	xlBookRelease(probe);
+
+	if (php_excel_runtime_libxl_version
+		&& (php_excel_runtime_libxl_version >= 0x05030000) != (LIBXL_VERSION >= 0x05030000)) {
+		php_error_docref(NULL, E_CORE_WARNING,
+			"excel was built against libxl %x but loaded libxl %x; font sizes changed from int to double in libxl 5.3.0, so rebuild the extension against the installed libxl",
+			LIBXL_VERSION, php_excel_runtime_libxl_version);
+		return FAILURE;
+	}
+	return SUCCESS;
+}
+
 PHP_MINIT_FUNCTION(excel)
 {
+	if (php_excel_check_runtime_libxl() == FAILURE) {
+		return FAILURE;
+	}
+
 	REGISTER_INI_ENTRIES();
 
 	REGISTER_EXCEL_CLASS(Book,			book,			NULL);
@@ -11827,6 +11858,10 @@ PHP_MINFO_FUNCTION(excel)
 	php_info_print_table_row(2, "Excel Version", PHP_EXCEL_VERSION);
 	snprintf(temp_api, sizeof(temp_api), "%x", LIBXL_VERSION);
 	php_info_print_table_row(2, "LibXL Version", temp_api);
+	if (php_excel_runtime_libxl_version) {
+		snprintf(temp_api, sizeof(temp_api), "%x", php_excel_runtime_libxl_version);
+		php_info_print_table_row(2, "LibXL Runtime Version", temp_api);
+	}
 #ifdef ZTS
 	php_info_print_table_row(2, "LibXL locale isolation", php_excel_locale_isolation_status());
 #else
