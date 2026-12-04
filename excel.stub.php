@@ -142,6 +142,10 @@ class ExcelSheet
     public function splitSheet(int $row, int $column): mixed {}  // ZPP "ll"
     public function groupRows(int $start_row, int $end_row, bool $collapse = false): bool {}  // ZPP "ll|b"
     public function groupCols(int $start_column, int $end_column, bool $collapse = false): bool {}  // ZPP "ll|b"
+#if LIBXL_VERSION >= 0x05030000
+    public function rowOutlineLevel(int $row): int|false {}  // ZPP "l"
+    public function colOutlineLevel(int $column): int|false {}  // ZPP "l"
+#endif
     public function clear(int $row_s, int $row_e, int $col_s, int $col_e): mixed {}  // ZPP "llll"
     public function copy(int $row, int $col, int $to_row, int $to_col): bool {}  // ZPP "llll"
     public function firstRow(): int|false {}  // ZPP ""

@@ -6731,6 +6731,40 @@ EXCEL_METHOD(Sheet, groupCols)
 }
 /* }}} */
 
+#if LIBXL_VERSION >= 0x05030000
+EXCEL_METHOD(Sheet, rowOutlineLevel)
+{
+	zval *object = ZEND_THIS;
+	SheetHandle sheet;
+	zend_long row;
+
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "l", &row) == FAILURE) {
+		RETURN_FALSE;
+	}
+
+	EXCEL_VALIDATE_ROW(row, object);
+	SHEET_FROM_OBJECT(sheet, object);
+	RETURN_LONG(xlSheetRowOutlineLevel(sheet, (int) row));
+}
+/* }}} */
+
+EXCEL_METHOD(Sheet, colOutlineLevel)
+{
+	zval *object = ZEND_THIS;
+	SheetHandle sheet;
+	zend_long col;
+
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "l", &col) == FAILURE) {
+		RETURN_FALSE;
+	}
+
+	EXCEL_VALIDATE_COL(col, object);
+	SHEET_FROM_OBJECT(sheet, object);
+	RETURN_LONG(xlSheetColOutlineLevel(sheet, (int) col));
+}
+/* }}} */
+#endif
+
 EXCEL_METHOD(Sheet, clear)
 {
 	SheetHandle sheet;

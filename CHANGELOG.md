@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- ExcelSheet::rowOutlineLevel() and ExcelSheet::colOutlineLevel() return the grouping level of a row or column: 0 when ungrouped, 1 or more for each nesting level. Requires LibXL 5.3.0.
+
 ### Changed
 - Font sizes are floats. ExcelFont::size() takes and returns `float`, ExcelBook::setDefaultFont() takes a `float` size, and ExcelBook::getDefaultFont() returns `font_size` as a `float`. With LibXL 5.3.0 or later, fractional sizes such as 10.5 are stored and read back exactly; before 5.3.0 LibXL stores whole points only, so a fractional size is refused with a warning. Integer arguments still work, but code that compares a returned size with `===` against an integer must compare against a float. NaN, infinite, and non-positive sizes are refused.
 

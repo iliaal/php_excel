@@ -623,6 +623,32 @@ class ExcelSheet
 	}
 
 	/**
+	* Get the outline (grouping) level of a row
+	*
+	* Requires LibXL 5.3.0 or later.
+	*
+	* @see ExcelSheet::groupRows()
+	* @param int $row 0-based row number
+	* @return int|false 0 for an ungrouped row, 1 or more for each nesting level
+	*/
+	public function rowOutlineLevel(int $row): int|false
+	{
+	}
+
+	/**
+	* Get the outline (grouping) level of a column
+	*
+	* Requires LibXL 5.3.0 or later.
+	*
+	* @see ExcelSheet::groupCols()
+	* @param int $column 0-based column number
+	* @return int|false 0 for an ungrouped column, 1 or more for each nesting level
+	*/
+	public function colOutlineLevel(int $column): int|false
+	{
+	}
+
+	/**
 	* Clear cells in the specified area
 	*
 	* @param int $row_s 0-based row number

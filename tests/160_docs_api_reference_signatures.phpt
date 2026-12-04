@@ -82,6 +82,12 @@ if (!method_exists(ExcelSheet::class, "dataValidationSize")) {
         "ExcelTable::removeFilter",
     ], true);
 }
+if (!method_exists(ExcelSheet::class, "rowOutlineLevel")) {
+    $documentedVersionGates += array_fill_keys([
+        "ExcelSheet::rowOutlineLevel",
+        "ExcelSheet::colOutlineLevel",
+    ], true);
+}
 if (method_exists(ExcelSheet::class, "addConditionalFormatting")
     && (new ReflectionMethod(ExcelSheet::class, "addConditionalFormatting"))->getNumberOfParameters() === 0) {
     $documentedVersionGates["ExcelSheet::addConditionalFormatting"] = true;

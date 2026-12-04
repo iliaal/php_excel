@@ -1,5 +1,5 @@
 /* This is a generated file, edit excel.stub.php instead.
- * Stub hash: debf3d22fae9bd625b911358802cae69e3cd8860 */
+ * Stub hash: ce5eb88b90fa4c64a19a0345838cd1c3142d2d46 */
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_ExcelBook_requiresKey, 0, 0, _IS_BOOL, 0)
 ZEND_END_ARG_INFO()
@@ -461,6 +461,16 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_ExcelSheet_groupCols, 0, 2
 	ZEND_ARG_TYPE_INFO(0, end_column, IS_LONG, 0)
 	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, collapse, _IS_BOOL, 0, "false")
 ZEND_END_ARG_INFO()
+
+#if LIBXL_VERSION >= 0x05030000
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_class_ExcelSheet_rowOutlineLevel, 0, 1, MAY_BE_LONG|MAY_BE_FALSE)
+	ZEND_ARG_TYPE_INFO(0, row, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_class_ExcelSheet_colOutlineLevel, 0, 1, MAY_BE_LONG|MAY_BE_FALSE)
+	ZEND_ARG_TYPE_INFO(0, column, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+#endif
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_ExcelSheet_clear, 0, 4, IS_MIXED, 0)
 	ZEND_ARG_TYPE_INFO(0, row_s, IS_LONG, 0)
@@ -1672,6 +1682,10 @@ ZEND_METHOD(ExcelSheet, verPageBreak);
 ZEND_METHOD(ExcelSheet, splitSheet);
 ZEND_METHOD(ExcelSheet, groupRows);
 ZEND_METHOD(ExcelSheet, groupCols);
+#if LIBXL_VERSION >= 0x05030000
+ZEND_METHOD(ExcelSheet, rowOutlineLevel);
+ZEND_METHOD(ExcelSheet, colOutlineLevel);
+#endif
 ZEND_METHOD(ExcelSheet, clear);
 ZEND_METHOD(ExcelSheet, copy);
 ZEND_METHOD(ExcelSheet, firstRow);
@@ -2139,6 +2153,10 @@ static const zend_function_entry class_ExcelSheet_methods[] = {
 	ZEND_ME(ExcelSheet, splitSheet, arginfo_class_ExcelSheet_splitSheet, ZEND_ACC_PUBLIC)
 	ZEND_ME(ExcelSheet, groupRows, arginfo_class_ExcelSheet_groupRows, ZEND_ACC_PUBLIC)
 	ZEND_ME(ExcelSheet, groupCols, arginfo_class_ExcelSheet_groupCols, ZEND_ACC_PUBLIC)
+#if LIBXL_VERSION >= 0x05030000
+	ZEND_ME(ExcelSheet, rowOutlineLevel, arginfo_class_ExcelSheet_rowOutlineLevel, ZEND_ACC_PUBLIC)
+	ZEND_ME(ExcelSheet, colOutlineLevel, arginfo_class_ExcelSheet_colOutlineLevel, ZEND_ACC_PUBLIC)
+#endif
 	ZEND_ME(ExcelSheet, clear, arginfo_class_ExcelSheet_clear, ZEND_ACC_PUBLIC)
 	ZEND_ME(ExcelSheet, copy, arginfo_class_ExcelSheet_copy, ZEND_ACC_PUBLIC)
 	ZEND_ME(ExcelSheet, firstRow, arginfo_class_ExcelSheet_firstRow, ZEND_ACC_PUBLIC)
