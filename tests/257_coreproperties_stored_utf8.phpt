@@ -24,7 +24,7 @@ function zip_member($zip, $want) {
 }
 
 function stored_title($zip) {
-    preg_match('~<dc:title>(.*?)</dc:title>~s', zip_member($zip, 'docProps/core.xml'), $m);
+    preg_match('~<dc:title[^>]*>(.*?)</dc:title>~s', zip_member($zip, 'docProps/core.xml'), $m);
     return $m[1] ?? null;
 }
 

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Build against LibXL 5.3.0, which reports the default font size as a `double`: ExcelBook::getDefaultFont() passed an `int *`, which GCC 14 and later reject as an incompatible pointer type. `font_size` is still returned as an integer.
+
 ## [2.10.0] - 2026-11-20
 
 ### Added

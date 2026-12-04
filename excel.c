@@ -3703,7 +3703,11 @@ EXCEL_METHOD(Book, getDefaultFont)
 	BookHandle book;
 	zval *object = ZEND_THIS;
 	const char *font;
+#if LIBXL_VERSION >= 0x05030000
+	double font_size = 0;
+#else
 	int font_size = 0;
+#endif
 
 	ZEND_PARSE_PARAMETERS_NONE();
 
@@ -3717,7 +3721,7 @@ EXCEL_METHOD(Book, getDefaultFont)
 
 	array_init(return_value);
 	add_assoc_string(return_value, "font", (char *)font);
-	add_assoc_long(return_value, "font_size", font_size);
+	add_assoc_long(return_value, "font_size", (zend_long)font_size);
 }
 /* }}} */
 

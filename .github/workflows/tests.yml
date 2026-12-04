@@ -88,6 +88,9 @@ jobs:
             libxl: '4.6.0'
           - php: '8.4'
             libxl: '5.1.0'
+          # newest libxl, ahead of the default lanes
+          - php: '8.4'
+            libxl: '5.3.0'
     env:
       LIBXL_VERSION: ${{ matrix.libxl }}
       WORKSPACE: ${{ github.workspace }}
