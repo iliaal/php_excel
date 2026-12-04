@@ -14,7 +14,10 @@ foreach ([false, true] as $xlsx) {
     echo "$tag size(int 12): "; var_dump($font->size(12));
     echo "$tag size(NAN): "; var_dump(@$font->size(NAN));
     echo "$tag size(INF): "; var_dump(@$font->size(INF));
-    echo "$tag size(0.0): "; var_dump(@$font->size(0.0));
+    echo "$tag size(0.5): "; var_dump(@$font->size(0.5));
+    echo "$tag size(409.5): "; var_dump(@$font->size(409.5));
+    echo "$tag size(409): "; var_dump($font->size(409));
+    $font->size(12);
     echo "$tag unchanged: "; var_dump($font->size());
 
     $book->setDefaultFont("Arial", 11.5);
@@ -37,7 +40,9 @@ xls size(10.5): float(10.5)
 xls size(int 12): float(12)
 xls size(NAN): bool(false)
 xls size(INF): bool(false)
-xls size(0.0): bool(false)
+xls size(0.5): bool(false)
+xls size(409.5): bool(false)
+xls size(409): float(409)
 xls unchanged: float(12)
 xls default: float(11.5)
 xls default(-1.5): bool(false)
@@ -47,7 +52,9 @@ xlsx size(10.5): float(10.5)
 xlsx size(int 12): float(12)
 xlsx size(NAN): bool(false)
 xlsx size(INF): bool(false)
-xlsx size(0.0): bool(false)
+xlsx size(0.5): bool(false)
+xlsx size(409.5): bool(false)
+xlsx size(409): float(409)
 xlsx unchanged: float(12)
 xlsx default: float(11.5)
 xlsx default(-1.5): bool(false)

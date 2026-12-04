@@ -9,15 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - ExcelSheet::rowOutlineLevel() and ExcelSheet::colOutlineLevel() return the grouping level of a row or column: 0 when ungrouped, 1 or more for each nesting level. Requires LibXL 5.3.0.
-- ExcelBook::setLoadCallback() calls a PHP callable with the percentage loaded while any load method reads a workbook; `$step_bytes` (default 10240) sets how often. A callback that throws makes the load fail with that exception and leaves the book unchanged. Requires LibXL 5.3.0.
+- ExcelBook::setLoadCallback() calls a PHP callable with the percentage loaded while any load method reads a workbook; `$step_bytes` (default 10240) sets how often. A callback that throws makes the load fail with that exception and leaves the book unchanged. The callback cannot switch fibers, reinitialize the book with __construct(), or call setLocale() on it. Requires LibXL 5.3.0.
 
 ### Changed
-- Font sizes are floats. ExcelFont::size() takes and returns `float`, ExcelBook::setDefaultFont() takes a `float` size, and ExcelBook::getDefaultFont() returns `font_size` as a `float`. With LibXL 5.3.0 or later, fractional sizes such as 10.5 are stored and read back exactly; before 5.3.0 LibXL stores whole points only, so a fractional size is refused with a warning. Integer arguments still work, but code that compares a returned size with `===` against an integer must compare against a float. NaN, infinite, and non-positive sizes are refused.
-- Windows release DLLs are built against LibXL 5.3.0 and refuse to start with an older `libxl.dll`.
+- Font sizes are floats. ExcelFont::size() takes and returns `float`, ExcelBook::setDefaultFont() takes a `float` size, and ExcelBook::getDefaultFont() returns `font_size` as a `float`. With LibXL 5.3.0 or later, fractional sizes such as 10.5 are stored and read back exactly; before 5.3.0 LibXL stores whole points only, so a fractional size is refused with a warning. Integer arguments still work, but code that compares a returned size with `===` against an integer must compare against a float. Sizes outside 1 to 409 points, which LibXL ignored without an error, are refused with a warning.
+- Windows release DLLs are built against LibXL 5.3.0 and disable themselves with an older `libxl.dll`.
 
 ### Fixed
-- The extension refuses to start when it was built against LibXL headers on one side of 5.3.0 and loads a LibXL library from the other side. LibXL 5.3.0 changed font sizes from `int` to `double` without renaming the functions, so such a mix loaded cleanly, then corrupted the stack in ExcelBook::getDefaultFont() and returned garbage from ExcelFont::size(). phpinfo() now also reports the loaded library as "LibXL Runtime Version".
-- Build against LibXL 5.3.0, which reports the default font size as a `double`: ExcelBook::getDefaultFont() passed an `int *`, which GCC 14 and later reject as an incompatible pointer type. `font_size` is still returned as an integer.
+- The extension disables itself with a startup warning, registering no classes, when it was built against LibXL headers on one side of 5.3.0 and loads a LibXL library from the other side; the rest of PHP keeps running. LibXL 5.3.0 changed font sizes from `int` to `double` without renaming the functions, so such a mix loaded cleanly, then corrupted the stack in ExcelBook::getDefaultFont() and returned garbage from ExcelFont::size(). phpinfo() reports the state and the loaded library as "LibXL Runtime Version".
+- Build against LibXL 5.3.0, which reports the default font size as a `double`: ExcelBook::getDefaultFont() passed an `int *`, which GCC 14 and later reject as an incompatible pointer type.
 
 ## [2.10.0] - 2026-11-20
 

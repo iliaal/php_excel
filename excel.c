@@ -37,6 +37,7 @@
 #include "libxl_compat.h"
 #include "libxl_locale.h"
 #include "zend_exceptions.h"
+#include "zend_fibers.h"
 #include "Zend/zend_smart_str.h"
 #include <locale.h>
 #ifdef HAVE_NL_LANGINFO
@@ -201,7 +202,15 @@ typedef struct _excel_book_object {
 	/* setLoadCallback() callable (UNDEF when unset) and its LibXL step size.
 	 * Registered on each scratch handle a load creates. */
 	zval load_callback;
+	/* Resolved at setLoadCallback() so the caller's scope applies; empty
+	 * for __call trampolines, which are resolved again at each call. */
+	zend_fcall_info_cache load_callback_fcc;
 	zend_long load_callback_step;
+	/* Loads on this object whose progress callback can run user code. The
+	 * scratch handle captured the book type, credentials and locale before
+	 * LibXL started, so __construct() and setLocale() are refused until the
+	 * load commits. */
+	uint32_t load_callback_depth;
 	zend_object std;
 } excel_book_object;
 
@@ -209,7 +218,7 @@ static inline excel_book_object *php_excel_book_object_fetch_object(zend_object 
 	return (excel_book_object *)((char *)(obj) - offsetof(excel_book_object, std));
 }
 
-#define Z_EXCEL_BOOK_OBJ_P(zv) php_excel_book_object_fetch_object(Z_OBJ_P(zv));
+#define Z_EXCEL_BOOK_OBJ_P(zv) php_excel_book_object_fetch_object(Z_OBJ_P(zv))
 
 #define PHP_EXCEL_BOOK_INFO_ONLY_MSG \
 	"The book was loaded with loadInfo() or loadInfoRaw(); load it fully first"
@@ -270,7 +279,7 @@ static inline excel_sheet_object *php_excel_sheet_object_fetch_object(zend_objec
 	return (excel_sheet_object *)((char *)(obj) - offsetof(excel_sheet_object, std));
 }
 
-#define Z_EXCEL_SHEET_OBJ_P(zv) php_excel_sheet_object_fetch_object(Z_OBJ_P(zv));
+#define Z_EXCEL_SHEET_OBJ_P(zv) php_excel_sheet_object_fetch_object(Z_OBJ_P(zv))
 
 #define SHEET_FROM_OBJECT(sheet, object) \
 	{ \
@@ -306,7 +315,7 @@ typedef struct _excel_font_object {
 static inline excel_font_object *php_excel_font_object_fetch_object(zend_object *obj) {
 	return (excel_font_object *)((char *)(obj) - offsetof(excel_font_object, std));
 }
-#define Z_EXCEL_FONT_OBJ_P(zv) php_excel_font_object_fetch_object(Z_OBJ_P(zv));
+#define Z_EXCEL_FONT_OBJ_P(zv) php_excel_font_object_fetch_object(Z_OBJ_P(zv))
 
 #define FONT_FROM_OBJECT(font, object) \
 	{ \
@@ -363,7 +372,7 @@ typedef struct _excel_format_object {
 static inline excel_format_object *php_excel_format_object_fetch_object(zend_object *obj) {
 	return (excel_format_object *)((char *)(obj) - offsetof(excel_format_object, std));
 }
-#define Z_EXCEL_FORMAT_OBJ_P(zv) php_excel_format_object_fetch_object(Z_OBJ_P(zv));
+#define Z_EXCEL_FORMAT_OBJ_P(zv) php_excel_format_object_fetch_object(Z_OBJ_P(zv))
 
 typedef struct _excel_autofilter_object {
 	AutoFilterHandle autofilter;
@@ -378,7 +387,7 @@ typedef struct _excel_autofilter_object {
 static inline excel_autofilter_object *php_excel_autofilter_object_fetch_object(zend_object *obj) {
 	return (excel_autofilter_object *)((char *)(obj) - offsetof(excel_autofilter_object, std));
 }
-#define Z_EXCEL_AUTOFILTER_OBJ_P(zv) php_excel_autofilter_object_fetch_object(Z_OBJ_P(zv));
+#define Z_EXCEL_AUTOFILTER_OBJ_P(zv) php_excel_autofilter_object_fetch_object(Z_OBJ_P(zv))
 
 typedef struct _excel_filtercolumn_object {
 	FilterColumnHandle filtercolumn;
@@ -393,7 +402,7 @@ typedef struct _excel_filtercolumn_object {
 static inline excel_filtercolumn_object *php_excel_filtercolumn_object_fetch_object(zend_object *obj) {
 	return (excel_filtercolumn_object *)((char *)(obj) - offsetof(excel_filtercolumn_object, std));
 }
-#define Z_EXCEL_FILTERCOLUMN_OBJ_P(zv) php_excel_filtercolumn_object_fetch_object(Z_OBJ_P(zv));
+#define Z_EXCEL_FILTERCOLUMN_OBJ_P(zv) php_excel_filtercolumn_object_fetch_object(Z_OBJ_P(zv))
 
 typedef struct _excel_richstring_object {
 	RichStringHandle richstring;
@@ -406,7 +415,7 @@ typedef struct _excel_richstring_object {
 static inline excel_richstring_object *php_excel_richstring_object_fetch_object(zend_object *obj) {
 	return (excel_richstring_object *)((char *)(obj) - offsetof(excel_richstring_object, std));
 }
-#define Z_EXCEL_RICHSTRING_OBJ_P(zv) php_excel_richstring_object_fetch_object(Z_OBJ_P(zv));
+#define Z_EXCEL_RICHSTRING_OBJ_P(zv) php_excel_richstring_object_fetch_object(Z_OBJ_P(zv))
 
 #define RICHSTRING_FROM_OBJECT(rs_var, object) \
 	{ \
@@ -431,7 +440,7 @@ typedef struct _excel_formcontrol_object {
 static inline excel_formcontrol_object *php_excel_formcontrol_object_fetch_object(zend_object *obj) {
 	return (excel_formcontrol_object *)((char *)(obj) - offsetof(excel_formcontrol_object, std));
 }
-#define Z_EXCEL_FORMCONTROL_OBJ_P(zv) php_excel_formcontrol_object_fetch_object(Z_OBJ_P(zv));
+#define Z_EXCEL_FORMCONTROL_OBJ_P(zv) php_excel_formcontrol_object_fetch_object(Z_OBJ_P(zv))
 
 #define FORMCONTROL_FROM_OBJECT(fc_var, object) \
 	{ \
@@ -455,7 +464,7 @@ typedef struct _excel_conditionalformat_object {
 static inline excel_conditionalformat_object *php_excel_conditionalformat_object_fetch_object(zend_object *obj) {
 	return (excel_conditionalformat_object *)((char *)(obj) - offsetof(excel_conditionalformat_object, std));
 }
-#define Z_EXCEL_CONDITIONALFORMAT_OBJ_P(zv) php_excel_conditionalformat_object_fetch_object(Z_OBJ_P(zv));
+#define Z_EXCEL_CONDITIONALFORMAT_OBJ_P(zv) php_excel_conditionalformat_object_fetch_object(Z_OBJ_P(zv))
 
 #define CONDITIONALFORMAT_FROM_OBJECT(cf_var, object) \
 	{ \
@@ -481,7 +490,7 @@ typedef struct _excel_conditionalformatting_object {
 static inline excel_conditionalformatting_object *php_excel_conditionalformatting_object_fetch_object(zend_object *obj) {
 	return (excel_conditionalformatting_object *)((char *)(obj) - offsetof(excel_conditionalformatting_object, std));
 }
-#define Z_EXCEL_CONDITIONALFORMATTING_OBJ_P(zv) php_excel_conditionalformatting_object_fetch_object(Z_OBJ_P(zv));
+#define Z_EXCEL_CONDITIONALFORMATTING_OBJ_P(zv) php_excel_conditionalformatting_object_fetch_object(Z_OBJ_P(zv))
 
 #define CONDITIONALFORMATTING_FROM_OBJECT(cfing_var, object) \
 	{ \
@@ -505,7 +514,7 @@ typedef struct _excel_coreproperties_object {
 static inline excel_coreproperties_object *php_excel_coreproperties_object_fetch_object(zend_object *obj) {
 	return (excel_coreproperties_object *)((char *)(obj) - offsetof(excel_coreproperties_object, std));
 }
-#define Z_EXCEL_COREPROPERTIES_OBJ_P(zv) php_excel_coreproperties_object_fetch_object(Z_OBJ_P(zv));
+#define Z_EXCEL_COREPROPERTIES_OBJ_P(zv) php_excel_coreproperties_object_fetch_object(Z_OBJ_P(zv))
 
 #define COREPROPERTIES_FROM_OBJECT(cp_var, object) \
 	{ \
@@ -530,7 +539,7 @@ typedef struct _excel_table_object {
 static inline excel_table_object *php_excel_table_object_fetch_object(zend_object *obj) {
 	return (excel_table_object *)((char *)(obj) - offsetof(excel_table_object, std));
 }
-#define Z_EXCEL_TABLE_OBJ_P(zv) php_excel_table_object_fetch_object(Z_OBJ_P(zv));
+#define Z_EXCEL_TABLE_OBJ_P(zv) php_excel_table_object_fetch_object(Z_OBJ_P(zv))
 
 #define TABLE_FROM_OBJECT(tbl_var, object) \
 	{ \
@@ -1171,7 +1180,9 @@ static zend_object *excel_object_new_book(zend_class_entry *class_type)
 
 	intern->book = NULL;
 	ZVAL_UNDEF(&intern->load_callback);
+	intern->load_callback_fcc = empty_fcall_info_cache;
 	intern->load_callback_step = PHP_EXCEL_LOAD_CALLBACK_STEP;
+	intern->load_callback_depth = 0;
 	intern->generation = 0;
 	intern->sheet_generation = 0;
 	intern->autofilter_generation = 0;
@@ -1427,8 +1438,9 @@ typedef int php_excel_font_size;
  * refused there instead of being truncated. Warns and returns false. */
 static bool php_excel_font_size_from_double(double size, php_excel_font_size *out)
 {
-	if (!zend_finite(size) || size <= 0 || size > INT_MAX) {
-		php_error_docref(NULL, E_WARNING, "Font size must be a positive number no greater than %d", INT_MAX);
+	/* LibXL silently ignores sizes outside Excel's 1-409 point range. */
+	if (!zend_finite(size) || size < 1 || size > 409) {
+		php_error_docref(NULL, E_WARNING, "Font size must be between 1 and 409 points");
 		return false;
 	}
 #if LIBXL_VERSION < 0x05030000
@@ -1753,6 +1765,7 @@ static void php_excel_lossy_read_end(excel_book_object *bobj, BookHandle book, p
 /* Load variant: `book` is the scratch handle being loaded, which carries the
  * same locale as bobj. */
 typedef struct {
+	excel_book_object *bobj;
 	void *prev_book;
 	bool active;
 } php_excel_load_progress;
@@ -1762,6 +1775,8 @@ static void LIBXL_CALLING php_excel_load_progress_cb(int percent)
 {
 	excel_book_object *bobj = EXCEL_G(load_progress_book);
 	zval callback, retval, arg;
+	zend_fcall_info fci;
+	zend_fcall_info_cache fcc;
 	bool bailed = false;
 
 	if (!bobj || EXCEL_G(load_progress_bailout) || EG(exception) || Z_ISUNDEF(bobj->load_callback)) {
@@ -1770,15 +1785,28 @@ static void LIBXL_CALLING php_excel_load_progress_cb(int percent)
 
 	/* Own a reference: the callable may replace or clear itself. */
 	ZVAL_COPY(&callback, &bobj->load_callback);
+	fcc = bobj->load_callback_fcc;
 	ZVAL_LONG(&arg, percent);
 	ZVAL_UNDEF(&retval);
+	fci.size = sizeof(fci);
+	ZVAL_COPY_VALUE(&fci.function_name, &callback);
+	fci.object = NULL;
+	fci.retval = &retval;
+	fci.params = &arg;
+	fci.param_count = 1;
+	fci.named_params = NULL;
+
 	/* A fatal error must not longjmp through LibXL's frames; it is replayed
-	 * once LibXL returns. */
+	 * once LibXL returns. Fiber switches are blocked because the
+	 * EXCEL_G(load_progress_book) save/restore relies on loads finishing in
+	 * the reverse order they started. */
+	zend_fiber_switch_block();
 	zend_try {
-		call_user_function(NULL, NULL, &callback, &retval, 1, &arg);
+		zend_call_function(&fci, fcc.function_handler ? &fcc : NULL);
 	} zend_catch {
 		bailed = true;
 	} zend_end_try();
+	zend_fiber_switch_unblock();
 
 	if (bailed) {
 		EXCEL_G(load_progress_bailout) = true;
@@ -1797,8 +1825,10 @@ static void php_excel_load_progress_begin(php_excel_load_progress *progress, exc
 		return;
 	}
 	progress->active = true;
+	progress->bobj = bobj;
 	progress->prev_book = EXCEL_G(load_progress_book);
 	EXCEL_G(load_progress_book) = bobj;
+	bobj->load_callback_depth++;
 	xlBookSetLoadCallback(book, php_excel_load_progress_cb, (int) bobj->load_callback_step);
 #else
 	(void) bobj;
@@ -1815,6 +1845,7 @@ static bool php_excel_load_progress_end(php_excel_load_progress *progress, BookH
 		return false;
 	}
 	EXCEL_G(load_progress_book) = progress->prev_book;
+	progress->bobj->load_callback_depth--;
 	if (EXCEL_G(load_progress_bailout)) {
 		EXCEL_G(load_progress_bailout) = false;
 		php_excel_book_release(book);
@@ -3868,6 +3899,9 @@ EXCEL_METHOD(Book, setLoadCallback)
 	ZEND_PARSE_PARAMETERS_END_EX(RETURN_FALSE);
 
 	if (step_bytes < 1 || step_bytes > INT_MAX) {
+		if (ZEND_FCI_INITIALIZED(fci)) {
+			zend_release_fcall_info_cache(&fcc);
+		}
 		php_error_docref(NULL, E_WARNING, "Step size must be between 1 and %d bytes", INT_MAX);
 		RETURN_FALSE;
 	}
@@ -3876,8 +3910,16 @@ EXCEL_METHOD(Book, setLoadCallback)
 	/* Swap before releasing: the old callable's destructor can run user code
 	 * that calls setLoadCallback() again. */
 	ZVAL_COPY_VALUE(&old, &bobj->load_callback);
+	bobj->load_callback_fcc = empty_fcall_info_cache;
 	if (ZEND_FCI_INITIALIZED(fci)) {
 		ZVAL_COPY(&bobj->load_callback, &fci.function_name);
+		/* A trampoline's function is freed after one call, so it cannot be
+		 * cached; __call needs no caller scope anyway. */
+		if (fcc.function_handler && (fcc.function_handler->common.fn_flags & ZEND_ACC_CALL_VIA_TRAMPOLINE)) {
+			zend_release_fcall_info_cache(&fcc);
+		} else {
+			bobj->load_callback_fcc = fcc;
+		}
 	} else {
 		ZVAL_UNDEF(&bobj->load_callback);
 	}
@@ -3951,6 +3993,11 @@ EXCEL_METHOD(Book, setLocale)
 		RETURN_FALSE;
 	}
 
+	if (Z_EXCEL_BOOK_OBJ_P(object)->load_callback_depth) {
+		php_error_docref(NULL, E_WARNING, "Cannot change the locale of a workbook from its own load callback");
+		RETURN_FALSE;
+	}
+
 	EXCEL_NON_EMPTY_STRING(locale_zs)
 	EXCEL_NUL_SAFE_STRING(locale_zs)
 
@@ -3989,6 +4036,11 @@ EXCEL_METHOD(Book, __construct)
 	bool utf8_locale, utf8_decoder;
 
 	if (zend_parse_parameters(ZEND_NUM_ARGS(), "|s!s!b", &name, &name_len, &key, &key_len, &new_excel) == FAILURE) {
+		RETURN_THROWS();
+	}
+
+	if (Z_EXCEL_BOOK_OBJ_P(object)->load_callback_depth) {
+		zend_throw_error(NULL, "Cannot reinitialize a workbook from its own load callback");
 		RETURN_THROWS();
 	}
 
@@ -11533,13 +11585,16 @@ EXCEL_METHOD(Table, setColumnName)
  * loaded with a library from the other side links cleanly, then corrupts the
  * stack and returns garbage font sizes. */
 static int php_excel_runtime_libxl_version;
+/* Set when the mismatch above is detected. The extension then registers no
+ * classes, so the rest of PHP keeps running. */
+static bool php_excel_abi_mismatch;
 
-static zend_result php_excel_check_runtime_libxl(void)
+static bool php_excel_runtime_libxl_compatible(void)
 {
 	BookHandle probe = xlCreateBook();
 
 	if (!probe) {
-		return SUCCESS;
+		return true;
 	}
 	php_excel_runtime_libxl_version = xlBookVersion(probe);
 	xlBookRelease(probe);
@@ -11547,20 +11602,21 @@ static zend_result php_excel_check_runtime_libxl(void)
 	if (php_excel_runtime_libxl_version
 		&& (php_excel_runtime_libxl_version >= 0x05030000) != (LIBXL_VERSION >= 0x05030000)) {
 		php_error_docref(NULL, E_CORE_WARNING,
-			"excel was built against libxl %x but loaded libxl %x; font sizes changed from int to double in libxl 5.3.0, so rebuild the extension against the installed libxl",
+			"excel is disabled: built against libxl %x but loaded libxl %x; font sizes changed from int to double in libxl 5.3.0, so rebuild the extension against the installed libxl",
 			LIBXL_VERSION, php_excel_runtime_libxl_version);
-		return FAILURE;
+		return false;
 	}
-	return SUCCESS;
+	return true;
 }
 
 PHP_MINIT_FUNCTION(excel)
 {
-	if (php_excel_check_runtime_libxl() == FAILURE) {
-		return FAILURE;
-	}
-
 	REGISTER_INI_ENTRIES();
+
+	if (!php_excel_runtime_libxl_compatible()) {
+		php_excel_abi_mismatch = true;
+		return SUCCESS;
+	}
 
 	REGISTER_EXCEL_CLASS(Book,			book,			NULL);
 	REGISTER_EXCEL_CLASS(Sheet,			sheet,			NULL);
@@ -12025,6 +12081,10 @@ PHP_MINIT_FUNCTION(excel)
  */
 PHP_MSHUTDOWN_FUNCTION(excel)
 {
+	if (php_excel_abi_mismatch) {
+		UNREGISTER_INI_ENTRIES();
+		return SUCCESS;
+	}
 	php_excel_locale_isolation_uninstall();
 	UNREGISTER_INI_ENTRIES();
 	return SUCCESS;
@@ -12054,7 +12114,7 @@ PHP_MINFO_FUNCTION(excel)
 	char temp_api[25];
 
 	php_info_print_table_start();
-	php_info_print_table_header(2, "excel support", "enabled");
+	php_info_print_table_header(2, "excel support", php_excel_abi_mismatch ? "disabled (LibXL version mismatch)" : "enabled");
 	php_info_print_table_row(2, "Excel Version", PHP_EXCEL_VERSION);
 	snprintf(temp_api, sizeof(temp_api), "%x", LIBXL_VERSION);
 	php_info_print_table_row(2, "LibXL Version", temp_api);

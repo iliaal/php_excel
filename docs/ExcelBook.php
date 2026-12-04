@@ -451,7 +451,7 @@ class ExcelBook
 	*
 	* @see ExcelBook::getDefaultFont()
 	* @param string $font
-	* @param float $font_size Size in points. Fractional sizes need LibXL 5.3.0 or later.
+	* @param float $font_size Size in points, 1 to 409. Fractional sizes need LibXL 5.3.0 or later.
 	* @return null|false null after calling LibXL, or false when an extension validation guard rejects the operation.
 	*/
 	public function setDefaultFont(string $font, float $font_size): mixed
@@ -467,7 +467,9 @@ class ExcelBook
 	* that LibXL retries under a different text decoder reports its progress
 	* twice. If the callback throws, LibXL still finishes reading, but the
 	* result is discarded: the book keeps its previous contents and the
-	* exception propagates from the load method. Requires LibXL 5.3.0 or later.
+	* exception propagates from the load method. Inside the callback, switching
+	* fibers throws a FiberError, __construct() on the loading book throws an
+	* Error, and setLocale() on it returns false. Requires LibXL 5.3.0 or later.
 	*
 	* @see ExcelBook::load()
 	* @see ExcelBook::loadFile()
