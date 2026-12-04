@@ -38,7 +38,7 @@ foreach (['.1252', 'C', 'English_United States.1252'] as $locale) {
         var_dump($props->setTitle($value), $props->setComments($value));
         var_dump($props->title() === $value, $props->comments() === $value);
         $saved = $book->save();
-        preg_match('~<dc:title>(.*?)</dc:title>~s', zip_member($saved, 'docProps/core.xml'), $m);
+        preg_match('~<dc:title[^>]*>(.*?)</dc:title>~s', zip_member($saved, 'docProps/core.xml'), $m);
         var_dump(bin2hex($m[1]) === $xml);
         $copy = new ExcelBook(null, null, true);
         $copy->setLocale($locale);
