@@ -46,7 +46,7 @@ echo "setTabColor(2147483648):   "; var_dump(intOverflowResult(fn() => @$s->setT
 echo "setRightToLeft(2147483648):"; var_dump(intOverflowResult(fn() => @$s->setRightToLeft(2147483648)));
 echo "writeComment(huge width):   "; var_dump(intOverflowResult(fn() => @$s->writeComment(1, 0, "x", "a", 2147483648, 10)));
 echo "setCalcMode(2147483648):   "; var_dump(intOverflowResult(fn() => @$b->setCalcMode(2147483648)));
-echo "setDefaultFont(huge size):  "; var_dump(intOverflowResult(fn() => @$b->setDefaultFont("Arial", 2147483648)));
+echo "setDefaultFont(huge size):  "; var_dump(@$b->setDefaultFont("Arial", 2147483648));
 
 echo "--- ExcelBook int boundaries -> rejected ---\n";
 echo "colorUnpack(4294967296):    "; var_dump(intOverflowResult(fn() => @$b->colorUnpack(4294967296)));

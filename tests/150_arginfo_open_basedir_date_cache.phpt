@@ -290,7 +290,7 @@ echo "Format::numberFormat(2**32+1): "; var_dump(intOverflowResult(fn() => @$Fo-
 echo "numberFormat unchanged: " . $Fo->numberFormat() . "\n";
 echo "Font::color(2**32+1): "; var_dump(intOverflowResult(fn() => @$fo->color(2 ** 32 + 1)));
 echo "color unchanged: " . $fo->color() . "\n";
-echo "Font::size(2**32+1): "; var_dump(intOverflowResult(fn() => @$fo->size(2 ** 32 + 1)));
+echo "Font::size(2**32+1): "; var_dump(@$fo->size(2 ** 32 + 1));
 echo "Format::rotate(2**32+1): "; var_dump(intOverflowResult(fn() => @$Fo->rotate(2 ** 32 + 1)));
 echo "Format::borderLeftStyle(2**32+1): "; var_dump(intOverflowResult(fn() => @$Fo->borderLeftStyle(2 ** 32 + 1)));
 echo "Format::patternForegroundColor(2**32+1): "; var_dump(intOverflowResult(fn() => @$Fo->patternForegroundColor(2 ** 32 + 1)));

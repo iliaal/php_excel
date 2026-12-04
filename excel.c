@@ -1788,13 +1788,13 @@ static void LIBXL_CALLING php_excel_load_progress_cb(int percent)
 	fcc = bobj->load_callback_fcc;
 	ZVAL_LONG(&arg, percent);
 	ZVAL_UNDEF(&retval);
+	/* Zero-initialized: newer PHP versions add fields (8.6: consumed_args). */
+	fci = empty_fcall_info;
 	fci.size = sizeof(fci);
 	ZVAL_COPY_VALUE(&fci.function_name, &callback);
-	fci.object = NULL;
 	fci.retval = &retval;
 	fci.params = &arg;
 	fci.param_count = 1;
-	fci.named_params = NULL;
 
 	/* A fatal error must not longjmp through LibXL's frames; it is replayed
 	 * once LibXL returns. Fiber switches are blocked because the

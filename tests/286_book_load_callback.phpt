@@ -39,7 +39,7 @@ check_progress("loadFile", $seen);
 unlink($file);
 
 echo "step 0: "; var_dump(@$book->setLoadCallback(fn($p) => null, 0));
-echo "step 2**31: "; var_dump(@$book->setLoadCallback(fn($p) => null, 2 ** 31));
+echo "step -1: "; var_dump(@$book->setLoadCallback(fn($p) => null, -1));
 
 // Cleared callback is not called.
 var_dump($book->setLoadCallback(null));
@@ -95,7 +95,7 @@ load: monotonic progress
 bool(true)
 loadFile: monotonic progress
 step 0: bool(false)
-step 2**31: bool(false)
+step -1: bool(false)
 bool(true)
 bool(true)
 after clear: 0 calls
