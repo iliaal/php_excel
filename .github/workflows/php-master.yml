@@ -25,7 +25,7 @@ jobs:
     continue-on-error: true
     timeout-minutes: 30
     env:
-      LIBXL_VERSION: '5.2.0.1'
+      LIBXL_VERSION: '5.3.0'
       WORKSPACE: ${{ github.workspace }}
 
     steps:
