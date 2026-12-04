@@ -1395,6 +1395,30 @@ EXCEL_GET_GC_FN(table)
 #define EXCEL_METHOD(class_name, function_name) \
 	PHP_METHOD(Excel ## class_name, function_name)
 
+#if LIBXL_VERSION >= 0x05030000
+typedef double php_excel_font_size;
+#else
+typedef int php_excel_font_size;
+#endif
+
+/* LibXL before 5.3.0 stores whole points only, so a fractional size is
+ * refused there instead of being truncated. Warns and returns false. */
+static bool php_excel_font_size_from_double(double size, php_excel_font_size *out)
+{
+	if (!zend_finite(size) || size <= 0 || size > INT_MAX) {
+		php_error_docref(NULL, E_WARNING, "Font size must be a positive number no greater than %d", INT_MAX);
+		return false;
+	}
+#if LIBXL_VERSION < 0x05030000
+	if (size != floor(size)) {
+		php_error_docref(NULL, E_WARNING, "Fractional font sizes require LibXL 5.3.0 or later");
+		return false;
+	}
+#endif
+	*out = (php_excel_font_size)size;
+	return true;
+}
+
 /* String / size validators return true when the value is acceptable. Callers
  * (or the EXCEL_* shims below) map false onto RETURN_FALSE. */
 
@@ -3703,11 +3727,7 @@ EXCEL_METHOD(Book, getDefaultFont)
 	BookHandle book;
 	zval *object = ZEND_THIS;
 	const char *font;
-#if LIBXL_VERSION >= 0x05030000
-	double font_size = 0;
-#else
-	int font_size = 0;
-#endif
+	php_excel_font_size font_size = 0;
 
 	ZEND_PARSE_PARAMETERS_NONE();
 
@@ -3721,7 +3741,7 @@ EXCEL_METHOD(Book, getDefaultFont)
 
 	array_init(return_value);
 	add_assoc_string(return_value, "font", (char *)font);
-	add_assoc_long(return_value, "font_size", (zend_long)font_size);
+	add_assoc_double(return_value, "font_size", (double)font_size);
 }
 /* }}} */
 
@@ -3729,15 +3749,15 @@ EXCEL_METHOD(Book, setDefaultFont)
 {
 	BookHandle book;
 	zval *object = ZEND_THIS;
-	zend_long font_size;
+	double font_size_arg;
+	php_excel_font_size font_size;
 	zend_string *font_zs = NULL;
 
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "Sl", &font_zs, &font_size) == FAILURE) {
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "Sd", &font_zs, &font_size_arg) == FAILURE) {
 		RETURN_FALSE;
 	}
 
-	if (font_size < 1 || font_size > INT_MAX) {
-		php_error_docref(NULL, E_WARNING, "Font size out of range (1-%d)", INT_MAX);
+	if (!php_excel_font_size_from_double(font_size_arg, &font_size)) {
 		RETURN_FALSE;
 	}
 
@@ -3747,7 +3767,7 @@ EXCEL_METHOD(Book, setDefaultFont)
 	BOOK_FROM_OBJECT(book, object);
 	EXCEL_DECODABLE_TEXT(object, font_zs, "Font name")
 
-	xlBookSetDefaultFont(book, ZSTR_VAL(font_zs), (int)font_size);
+	xlBookSetDefaultFont(book, ZSTR_VAL(font_zs), font_size);
 }
 /* }}} */
 
@@ -4572,28 +4592,28 @@ EXCEL_METHOD(Font, size)
 {
 	zval *object = ZEND_THIS;
 	FontHandle font;
-	zend_long size = 0;
+	double size_arg = 0;
 	bool size_is_null = 1;
+	php_excel_font_size size;
 
 	ZEND_PARSE_PARAMETERS_START(0, 1)
 		Z_PARAM_OPTIONAL
-		Z_PARAM_LONG_OR_NULL(size, size_is_null)
+		Z_PARAM_DOUBLE_OR_NULL(size_arg, size_is_null)
 	ZEND_PARSE_PARAMETERS_END_EX(RETURN_FALSE);
 
 	FONT_FROM_OBJECT(font, object);
 
-	/* size() with no argument (or null) is getter mode. An explicit size must
-	 * be a positive int in libxl range; reject 0/negative/overflow rather than
-	 * silently no-op'ing and returning the current size like a getter. */
+	/* size() with no argument (or null) is getter mode. An explicit size is
+	 * rejected when invalid rather than silently no-op'ing and returning the
+	 * current size like a getter. */
 	if (!size_is_null) {
-		if (size <= 0 || size > INT_MAX) {
-			php_error_docref(NULL, E_WARNING, "Font size must be a positive integer");
+		if (!php_excel_font_size_from_double(size_arg, &size)) {
 			RETURN_FALSE;
 		}
-		xlFontSetSize(font, (int)size);
+		xlFontSetSize(font, size);
 	}
 
-	RETURN_LONG(xlFontSize(font));
+	RETURN_DOUBLE((double)xlFontSize(font));
 }
 /* }}} */
 

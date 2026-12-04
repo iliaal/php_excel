@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Font sizes are floats. ExcelFont::size() takes and returns `float`, ExcelBook::setDefaultFont() takes a `float` size, and ExcelBook::getDefaultFont() returns `font_size` as a `float`. With LibXL 5.3.0 or later, fractional sizes such as 10.5 are stored and read back exactly; before 5.3.0 LibXL stores whole points only, so a fractional size is refused with a warning. Integer arguments still work, but code that compares a returned size with `===` against an integer must compare against a float. NaN, infinite, and non-positive sizes are refused.
+
 ### Fixed
 - The extension refuses to start when it was built against LibXL headers on one side of 5.3.0 and loads a LibXL library from the other side. LibXL 5.3.0 changed font sizes from `int` to `double` without renaming the functions, so such a mix loaded cleanly, then corrupted the stack in ExcelBook::getDefaultFont() and returned garbage from ExcelFont::size(). phpinfo() now also reports the loaded library as "LibXL Runtime Version".
 - Build against LibXL 5.3.0, which reports the default font size as a `double`: ExcelBook::getDefaultFont() passed an `int *`, which GCC 14 and later reject as an incompatible pointer type. `font_size` is still returned as an integer.

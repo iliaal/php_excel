@@ -29,6 +29,6 @@ array(2) {
   ["font"]=>
   string(15) "Times New Roman"
   ["font_size"]=>
-  int(20)
+  float(20)
 }
 OK

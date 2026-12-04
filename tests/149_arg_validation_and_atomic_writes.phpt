@@ -57,10 +57,10 @@ try {
     echo "after: ", $e->getMessage(), "\n";
 }
 echo "format after move: "; var_dump($fmt->numberFormat() === ExcelFormat::NUMFORMAT_TEXT);
-echo "font after move: "; var_dump(is_int($font->size()));
+echo "font after move: "; var_dump(is_float($font->size()));
 $b->deleteSheet(0);
 echo "format after delete: "; var_dump($fmt->numberFormat() === ExcelFormat::NUMFORMAT_TEXT);
-echo "font after delete: "; var_dump(is_int($font->size()));
+echo "font after delete: "; var_dump(is_float($font->size()));
 
 // writeRow / writeCol must reject overflowing run before any write
 $xls = new ExcelBook();

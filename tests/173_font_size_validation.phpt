@@ -23,12 +23,12 @@ echo "unchanged after -5:"; var_dump($f->size());
 echo "OK\n";
 ?>
 --EXPECT--
-getter (no arg):   int(11)
-set 14:            int(14)
-getter after set:  int(14)
-getter (null):     int(14)
+getter (no arg):   float(11)
+set 14:            float(14)
+getter after set:  float(14)
+getter (null):     float(14)
 size(0):           bool(false)
-unchanged after 0: int(14)
+unchanged after 0: float(14)
 size(-5):          bool(false)
-unchanged after -5:int(14)
+unchanged after -5:float(14)
 OK

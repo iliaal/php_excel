@@ -37,7 +37,7 @@ excel
 ?>
 --EXPECT--
 string(5) "Arial"
-int(10)
+float(10)
 int(0)
 int(0)
 int(32767)
@@ -45,7 +45,7 @@ bool(false)
 bool(false)
 bool(false)
 string(7) "Courier"
-int(10)
+float(10)
 bool(true)
 bool(true)
 bool(true)

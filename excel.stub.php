@@ -36,7 +36,7 @@ class ExcelBook
     public function setDate1904(bool $date_type): bool {}  // ZPP "b"
     public function getActiveSheet(): int|false {}  // ZPP ""
     public function getDefaultFont(): array|false {}  // ZPP ""
-    public function setDefaultFont(string $font, int $font_size): mixed {}  // ZPP "Sl"
+    public function setDefaultFont(string $font, float $font_size): mixed {}  // ZPP "Sd"
     public function setLocale(string $locale): mixed {}  // ZPP "S"
     public function __construct(?string $license_name = null, ?string $license_key = null, bool $excel_2007 = false) {}  // ZPP "|s!s!b"
     public function setActiveSheet(int $sheet): bool {}  // ZPP "l"
@@ -329,7 +329,7 @@ class ExcelFormat
 
 class ExcelFont
 {
-    public function size(?int $size = null): int|false {}  // ZPP "|l!"
+    public function size(?float $size = null): float|false {}  // ZPP "|d!"
     public function italics(?bool $italics = null): bool {}  // ZPP "|b!"
     public function strike(?bool $strike = null): bool {}  // ZPP "|b!"
     public function bold(?bool $bold = null): bool {}  // ZPP "|b!"

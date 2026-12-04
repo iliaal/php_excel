@@ -440,7 +440,7 @@ class ExcelBook
 	* Get the default font
 	*
 	* @see ExcelBook::setDefaultFont()
-	* @return array|false Array with keys "font"(string) and "font_size"(int)
+	* @return array|false Array with keys "font"(string) and "font_size"(float)
 	*/
 	public function getDefaultFont(): array|false
 	{
@@ -451,10 +451,10 @@ class ExcelBook
 	*
 	* @see ExcelBook::getDefaultFont()
 	* @param string $font
-	* @param int $font_size
+	* @param float $font_size Size in points. Fractional sizes need LibXL 5.3.0 or later.
 	* @return null|false null after calling LibXL, or false when an extension validation guard rejects the operation.
 	*/
-	public function setDefaultFont(string $font, int $font_size): mixed
+	public function setDefaultFont(string $font, float $font_size): mixed
 	{
 	}
 

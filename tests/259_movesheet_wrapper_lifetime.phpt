@@ -40,7 +40,7 @@ foreach ([false, true] as $xlsx) {
     }
     if ($xlsx) { check(@$filter->getRef(), false, 'stale filter'); }
     if ($xlsx) { check(@$column->filter(0), false, 'stale column'); }
-    check($font->size(), 14, 'font remains usable');
+    check($font->size(), 14.0, 'font remains usable');
     check($format->numberFormat(), ExcelFormat::NUMFORMAT_TEXT, 'format remains usable');
     check([$book->getSheet(0)->name(), $book->getSheet(1)->name(), $book->getSheet(2)->name()],
           ['B', 'A', 'C'], 'new order');

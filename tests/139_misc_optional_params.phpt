@@ -81,7 +81,7 @@ bool(true)
 string(5) "Alice"
 bool(true)
 bool(true)
-int(24)
+float(24)
 int(2)
 bool(true)
 int(50)

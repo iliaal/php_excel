@@ -37,10 +37,13 @@ class ExcelFont
 	/**
 	* Get, or set the font size
 	*
-	* @param ?int $size (optional) Null = getter mode.
-	* @return int|false The current font size
+	* Fractional sizes such as 10.5 need LibXL 5.3.0 or later; older LibXL
+	* stores whole points only and rejects a fractional size with a warning.
+	*
+	* @param ?float $size (optional) Size in points. Null = getter mode.
+	* @return float|false The current font size
 	*/
-	public function size(?int $size = null): int|false
+	public function size(?float $size = null): float|false
 	{
 	}
 
