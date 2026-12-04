@@ -145,6 +145,9 @@ static zend_object_handlers excel_object_handlers_conditionalformatting;
 static zend_object_handlers excel_object_handlers_coreproperties;
 static zend_object_handlers excel_object_handlers_table;
 
+/* LibXL's default stepBytes for Book::setLoadCallback(). */
+#define PHP_EXCEL_LOAD_CALLBACK_STEP 10240
+
 typedef struct _excel_book_object {
 	BookHandle book;
 	/* Bumped whenever the underlying libxl book state is reset (load,
@@ -195,6 +198,10 @@ typedef struct _excel_book_object {
 	/* Set after loadInfo()/loadInfoRaw() commit. LibXL then holds only the
 	 * sheet names, and most book APIs dereference NULL on XLSX handles. */
 	bool info_only;
+	/* setLoadCallback() callable (UNDEF when unset) and its LibXL step size.
+	 * Registered on each scratch handle a load creates. */
+	zval load_callback;
+	zend_long load_callback_step;
 	zend_object std;
 } excel_book_object;
 
@@ -1150,6 +1157,7 @@ static void excel_book_object_free_storage(zend_object *object)
 	if (intern->lossy_text[1]) {
 		zend_string_release(intern->lossy_text[1]);
 	}
+	zval_ptr_dtor(&intern->load_callback);
 }
 
 static zend_object *excel_object_new_book(zend_class_entry *class_type)
@@ -1162,6 +1170,8 @@ static zend_object *excel_object_new_book(zend_class_entry *class_type)
 	object_properties_init(&intern->std, class_type);
 
 	intern->book = NULL;
+	ZVAL_UNDEF(&intern->load_callback);
+	intern->load_callback_step = PHP_EXCEL_LOAD_CALLBACK_STEP;
 	intern->generation = 0;
 	intern->sheet_generation = 0;
 	intern->autofilter_generation = 0;
@@ -1373,6 +1383,18 @@ EXCEL_CHILD_OBJECT_NEW(table)
 		zend_get_gc_buffer_use(gc_buffer, table, n); \
 		return zend_std_get_properties(object); \
 	}
+
+/* The book has no parent; its hidden edge is the setLoadCallback() callable,
+ * which can close over the book itself. */
+static HashTable *excel_book_get_gc(zend_object *object, zval **table, int *n)
+{
+	excel_book_object *intern = php_excel_book_object_fetch_object(object);
+	zend_get_gc_buffer *gc_buffer = zend_get_gc_buffer_create();
+
+	zend_get_gc_buffer_add_zval(gc_buffer, &intern->load_callback);
+	zend_get_gc_buffer_use(gc_buffer, table, n);
+	return zend_std_get_properties(object);
+}
 
 EXCEL_GET_GC_FN(sheet)
 EXCEL_GET_GC_FN(font)
@@ -1730,13 +1752,97 @@ static void php_excel_lossy_read_end(excel_book_object *bobj, BookHandle book, p
 
 /* Load variant: `book` is the scratch handle being loaded, which carries the
  * same locale as bobj. */
+typedef struct {
+	void *prev_book;
+	bool active;
+} php_excel_load_progress;
+
+#if LIBXL_VERSION >= 0x05030000
+static void LIBXL_CALLING php_excel_load_progress_cb(int percent)
+{
+	excel_book_object *bobj = EXCEL_G(load_progress_book);
+	zval callback, retval, arg;
+	bool bailed = false;
+
+	if (!bobj || EXCEL_G(load_progress_bailout) || EG(exception) || Z_ISUNDEF(bobj->load_callback)) {
+		return;
+	}
+
+	/* Own a reference: the callable may replace or clear itself. */
+	ZVAL_COPY(&callback, &bobj->load_callback);
+	ZVAL_LONG(&arg, percent);
+	ZVAL_UNDEF(&retval);
+	/* A fatal error must not longjmp through LibXL's frames; it is replayed
+	 * once LibXL returns. */
+	zend_try {
+		call_user_function(NULL, NULL, &callback, &retval, 1, &arg);
+	} zend_catch {
+		bailed = true;
+	} zend_end_try();
+
+	if (bailed) {
+		EXCEL_G(load_progress_bailout) = true;
+		return;
+	}
+	zval_ptr_dtor(&retval);
+	zval_ptr_dtor(&callback);
+}
+#endif
+
+static void php_excel_load_progress_begin(php_excel_load_progress *progress, excel_book_object *bobj, BookHandle book)
+{
+	progress->active = false;
+#if LIBXL_VERSION >= 0x05030000
+	if (Z_ISUNDEF(bobj->load_callback)) {
+		return;
+	}
+	progress->active = true;
+	progress->prev_book = EXCEL_G(load_progress_book);
+	EXCEL_G(load_progress_book) = bobj;
+	xlBookSetLoadCallback(book, php_excel_load_progress_cb, (int) bobj->load_callback_step);
+#else
+	(void) bobj;
+	(void) book;
+#endif
+}
+
+/* Returns true when the callback threw, so the load is treated as failed.
+ * A fatal error raised in the callback releases the scratch handle and
+ * resumes the bailout. */
+static bool php_excel_load_progress_end(php_excel_load_progress *progress, BookHandle book)
+{
+	if (!progress->active) {
+		return false;
+	}
+	EXCEL_G(load_progress_book) = progress->prev_book;
+	if (EXCEL_G(load_progress_bailout)) {
+		EXCEL_G(load_progress_bailout) = false;
+		php_excel_book_release(book);
+		zend_bailout();
+	}
+	return EG(exception) != NULL;
+}
+
 #define PHP_EXCEL_LOAD_TEXT(ok, bobj, book, call) \
 	do { \
 		php_excel_lossy_read _lossy; \
+		php_excel_load_progress _progress; \
+		php_excel_load_progress_begin(&_progress, (bobj), (book)); \
 		(ok) = (call); \
-		if (!(ok) && php_excel_lossy_read_begin((bobj), (book), &_lossy)) { \
+		if (!(ok) && !EG(exception) && php_excel_lossy_read_begin((bobj), (book), &_lossy)) { \
 			(ok) = (call); \
 			php_excel_lossy_read_end((bobj), (book), &_lossy, NULL, NULL); \
+		} \
+		if (php_excel_load_progress_end(&_progress, (book))) { \
+			(ok) = 0; \
+		} \
+	} while (0)
+
+/* A load whose progress callback threw already reports the exception. */
+#define PHP_EXCEL_WARN_LOAD_FAILED(book) \
+	do { \
+		if (!EG(exception)) { \
+			php_error_docref(NULL, E_WARNING, "Failed to load workbook: %s", xlBookErrorMessage(book)); \
 		} \
 	} while (0)
 
@@ -2423,7 +2529,7 @@ EXCEL_METHOD(Book, load)
 	BOOK_BEGIN_SCRATCH_RELOAD(scratch, object);
 	PHP_EXCEL_LOAD_TEXT(loaded, php_excel_book_object_fetch_object(Z_OBJ_P(object)), scratch, xlBookLoadRaw(scratch, ZSTR_VAL(data_zs), ZSTR_LEN(data_zs)));
 	if (!loaded) {
-		php_error_docref(NULL, E_WARNING, "Failed to load workbook: %s", xlBookErrorMessage(scratch));
+		PHP_EXCEL_WARN_LOAD_FAILED(scratch);
 		php_excel_book_release(scratch);
 		RETURN_FALSE;
 	}
@@ -2477,7 +2583,7 @@ EXCEL_METHOD(Book, loadFile)
 		}
 		PHP_EXCEL_LOAD_TEXT(loaded, php_excel_book_object_fetch_object(Z_OBJ_P(object)), scratch, xlBookLoad(scratch, libxl_name));
 		if (!loaded) {
-			php_error_docref(NULL, E_WARNING, "Failed to load workbook: %s", xlBookErrorMessage(scratch));
+			PHP_EXCEL_WARN_LOAD_FAILED(scratch);
 			php_excel_book_release(scratch);
 			RETURN_FALSE;
 		}
@@ -2534,7 +2640,7 @@ load_through_stream:
 	BOOK_BEGIN_SCRATCH_RELOAD_RELEASE_STR(scratch, object, contents);
 	PHP_EXCEL_LOAD_TEXT(loaded, php_excel_book_object_fetch_object(Z_OBJ_P(object)), scratch, xlBookLoadRaw(scratch, ZSTR_VAL(contents), ZSTR_LEN(contents)));
 	if (!loaded) {
-		php_error_docref(NULL, E_WARNING, "Failed to load workbook: %s", xlBookErrorMessage(scratch));
+		PHP_EXCEL_WARN_LOAD_FAILED(scratch);
 		php_excel_book_release(scratch);
 		zend_string_release(contents);
 		RETURN_FALSE;
@@ -2576,7 +2682,7 @@ EXCEL_METHOD(Book, loadPartially)
 	BOOK_BEGIN_SCRATCH_RELOAD(scratch, object);
 	PHP_EXCEL_LOAD_TEXT(loaded, php_excel_book_object_fetch_object(Z_OBJ_P(object)), scratch, xlBookLoadRawPartially(scratch, ZSTR_VAL(data_zs), (unsigned) ZSTR_LEN(data_zs), (int) sheet_index, (int) row_first, (int) row_last, keep_all_sheets));
 	if (!loaded) {
-		php_error_docref(NULL, E_WARNING, "Failed to load workbook: %s", xlBookErrorMessage(scratch));
+		PHP_EXCEL_WARN_LOAD_FAILED(scratch);
 		php_excel_book_release(scratch);
 		RETURN_FALSE;
 	}
@@ -2633,7 +2739,7 @@ EXCEL_METHOD(Book, loadFilePartially)
 		}
 		PHP_EXCEL_LOAD_TEXT(loaded, php_excel_book_object_fetch_object(Z_OBJ_P(object)), scratch, xlBookLoadPartially(scratch, libxl_name, (int) sheet_index, (int) row_first, (int) row_last, keep_all_sheets));
 		if (!loaded) {
-			php_error_docref(NULL, E_WARNING, "Failed to load workbook: %s", xlBookErrorMessage(scratch));
+			PHP_EXCEL_WARN_LOAD_FAILED(scratch);
 			php_excel_book_release(scratch);
 			RETURN_FALSE;
 		}
@@ -2684,7 +2790,7 @@ load_through_stream:
 	BOOK_BEGIN_SCRATCH_RELOAD_RELEASE_STR(scratch, object, contents);
 	PHP_EXCEL_LOAD_TEXT(loaded, php_excel_book_object_fetch_object(Z_OBJ_P(object)), scratch, xlBookLoadRawPartially(scratch, ZSTR_VAL(contents), (unsigned) ZSTR_LEN(contents), (int) sheet_index, (int) row_first, (int) row_last, keep_all_sheets));
 	if (!loaded) {
-		php_error_docref(NULL, E_WARNING, "Failed to load workbook: %s", xlBookErrorMessage(scratch));
+		PHP_EXCEL_WARN_LOAD_FAILED(scratch);
 		php_excel_book_release(scratch);
 		zend_string_release(contents);
 		RETURN_FALSE;
@@ -2745,7 +2851,7 @@ EXCEL_METHOD(Book, loadFileWithoutEmptyCells)
 	}
 	PHP_EXCEL_LOAD_TEXT(loaded, php_excel_book_object_fetch_object(Z_OBJ_P(object)), scratch, xlBookLoadWithoutEmptyCells(scratch, libxl_name));
 	if (!loaded) {
-		php_error_docref(NULL, E_WARNING, "Failed to load workbook: %s", xlBookErrorMessage(scratch));
+		PHP_EXCEL_WARN_LOAD_FAILED(scratch);
 		php_excel_book_release(scratch);
 		RETURN_FALSE;
 	}
@@ -3745,6 +3851,43 @@ EXCEL_METHOD(Book, getDefaultFont)
 }
 /* }}} */
 
+#if LIBXL_VERSION >= 0x05030000
+EXCEL_METHOD(Book, setLoadCallback)
+{
+	zval *object = ZEND_THIS;
+	zend_fcall_info fci = empty_fcall_info;
+	zend_fcall_info_cache fcc = empty_fcall_info_cache;
+	zend_long step_bytes = PHP_EXCEL_LOAD_CALLBACK_STEP;
+	excel_book_object *bobj;
+	zval old;
+
+	ZEND_PARSE_PARAMETERS_START(1, 2)
+		Z_PARAM_FUNC_OR_NULL(fci, fcc)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_LONG(step_bytes)
+	ZEND_PARSE_PARAMETERS_END_EX(RETURN_FALSE);
+
+	if (step_bytes < 1 || step_bytes > INT_MAX) {
+		php_error_docref(NULL, E_WARNING, "Step size must be between 1 and %d bytes", INT_MAX);
+		RETURN_FALSE;
+	}
+
+	bobj = Z_EXCEL_BOOK_OBJ_P(object);
+	/* Swap before releasing: the old callable's destructor can run user code
+	 * that calls setLoadCallback() again. */
+	ZVAL_COPY_VALUE(&old, &bobj->load_callback);
+	if (ZEND_FCI_INITIALIZED(fci)) {
+		ZVAL_COPY(&bobj->load_callback, &fci.function_name);
+	} else {
+		ZVAL_UNDEF(&bobj->load_callback);
+	}
+	bobj->load_callback_step = step_bytes;
+	zval_ptr_dtor(&old);
+	RETURN_TRUE;
+}
+/* }}} */
+#endif
+
 EXCEL_METHOD(Book, setDefaultFont)
 {
 	BookHandle book;
@@ -4220,7 +4363,7 @@ EXCEL_METHOD(Book, loadInfo)
 		if (php_excel_libxl_name_decodable(php_excel_book_object_fetch_object(Z_OBJ_P(object)), libxl_name, PHP_EXCEL_LIBXL_NAME_LOAD)) {
 			PHP_EXCEL_LOAD_TEXT(loaded, php_excel_book_object_fetch_object(Z_OBJ_P(object)), scratch, xlBookLoadInfo(scratch, libxl_name));
 			if (!loaded) {
-				php_error_docref(NULL, E_WARNING, "Failed to load workbook: %s", xlBookErrorMessage(scratch));
+				PHP_EXCEL_WARN_LOAD_FAILED(scratch);
 				php_excel_book_release(scratch);
 				RETURN_FALSE;
 			}
@@ -4271,7 +4414,7 @@ EXCEL_METHOD(Book, loadInfo)
 	BOOK_BEGIN_SCRATCH_RELOAD_RELEASE_STR(scratch, object, contents);
 	PHP_EXCEL_LOAD_TEXT(loaded, php_excel_book_object_fetch_object(Z_OBJ_P(object)), scratch, xlBookLoadInfoRaw(scratch, ZSTR_VAL(contents), (unsigned) ZSTR_LEN(contents)));
 	if (!loaded) {
-		php_error_docref(NULL, E_WARNING, "Failed to load workbook: %s", xlBookErrorMessage(scratch));
+		PHP_EXCEL_WARN_LOAD_FAILED(scratch);
 		php_excel_book_release(scratch);
 		zend_string_release(contents);
 		RETURN_FALSE;
@@ -4481,7 +4624,7 @@ EXCEL_METHOD(Book, loadInfoRaw)
 	BOOK_BEGIN_SCRATCH_RELOAD(scratch, object);
 	PHP_EXCEL_LOAD_TEXT(loaded, php_excel_book_object_fetch_object(Z_OBJ_P(object)), scratch, xlBookLoadInfoRaw(scratch, ZSTR_VAL(data), ZSTR_LEN(data)));
 	if (!loaded) {
-		php_error_docref(NULL, E_WARNING, "Failed to load workbook: %s", xlBookErrorMessage(scratch));
+		PHP_EXCEL_WARN_LOAD_FAILED(scratch);
 		php_excel_book_release(scratch);
 		RETURN_FALSE;
 	}
@@ -11432,6 +11575,7 @@ PHP_MINIT_FUNCTION(excel)
 	REGISTER_EXCEL_CLASS(CoreProperties,	coreproperties,	NULL);
 	REGISTER_EXCEL_CLASS(Table,			table,			NULL);
 
+	EXCEL_SET_GC(book);
 	EXCEL_SET_GC(sheet);
 	EXCEL_SET_GC(font);
 	EXCEL_SET_GC(format);
@@ -11890,6 +12034,8 @@ PHP_MSHUTDOWN_FUNCTION(excel)
 PHP_RINIT_FUNCTION(excel)
 {
 	php_excel_locale_thread_reset();
+	EXCEL_G(load_progress_book) = NULL;
+	EXCEL_G(load_progress_bailout) = false;
 	return SUCCESS;
 }
 

@@ -37,6 +37,9 @@ class ExcelBook
     public function getActiveSheet(): int|false {}  // ZPP ""
     public function getDefaultFont(): array|false {}  // ZPP ""
     public function setDefaultFont(string $font, float $font_size): mixed {}  // ZPP "Sd"
+#if LIBXL_VERSION >= 0x05030000
+    public function setLoadCallback(?callable $callback, int $step_bytes = 10240): bool {}  // ZPP "f!|l"
+#endif
     public function setLocale(string $locale): mixed {}  // ZPP "S"
     public function __construct(?string $license_name = null, ?string $license_key = null, bool $excel_2007 = false) {}  // ZPP "|s!s!b"
     public function setActiveSheet(int $sheet): bool {}  // ZPP "l"

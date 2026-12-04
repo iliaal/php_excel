@@ -459,6 +459,27 @@ class ExcelBook
 	}
 
 	/**
+	* Set a callback that reports loading progress
+	*
+	* The callback receives one argument, the percentage loaded (int, 0-100),
+	* and runs during every load method on this book: load(), loadFile(),
+	* the partial and info loaders, and loadFileWithoutEmptyCells(). A load
+	* that LibXL retries under a different text decoder reports its progress
+	* twice. If the callback throws, LibXL still finishes reading, but the
+	* result is discarded: the book keeps its previous contents and the
+	* exception propagates from the load method. Requires LibXL 5.3.0 or later.
+	*
+	* @see ExcelBook::load()
+	* @see ExcelBook::loadFile()
+	* @param ?callable $callback function(int $percent): void, or null to remove the callback
+	* @param int $step_bytes (optional, default=10240) Bytes LibXL reads between calls
+	* @return bool
+	*/
+	public function setLoadCallback(?callable $callback, int $step_bytes = 10240): bool
+	{
+	}
+
+	/**
 	* Set the encoding of text passed to and returned by this workbook
 	*
 	* Every workbook starts in UTF-8 mode: LibXL decodes and encodes text as

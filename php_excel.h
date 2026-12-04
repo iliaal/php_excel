@@ -24,6 +24,10 @@ ZEND_BEGIN_MODULE_GLOBALS(excel)
 	char *ini_license_name;
 	char *ini_license_key;
 	zend_long ini_skip_empty;
+	/* excel_book_object whose load is running with a setLoadCallback()
+	 * callable; LibXL's progress callback carries no user data. */
+	void *load_progress_book;
+	bool load_progress_bailout;
 ZEND_END_MODULE_GLOBALS(excel)
 
 #define EXCEL_G(v) ZEND_MODULE_GLOBALS_ACCESSOR(excel, v)

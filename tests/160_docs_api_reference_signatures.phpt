@@ -84,6 +84,7 @@ if (!method_exists(ExcelSheet::class, "dataValidationSize")) {
 }
 if (!method_exists(ExcelSheet::class, "rowOutlineLevel")) {
     $documentedVersionGates += array_fill_keys([
+        "ExcelBook::setLoadCallback",
         "ExcelSheet::rowOutlineLevel",
         "ExcelSheet::colOutlineLevel",
     ], true);

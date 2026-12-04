@@ -1,5 +1,5 @@
 /* This is a generated file, edit excel.stub.php instead.
- * Stub hash: ce5eb88b90fa4c64a19a0345838cd1c3142d2d46 */
+ * Stub hash: ae921284a6f540fe7536365c0063dcf316cd62ed */
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_ExcelBook_requiresKey, 0, 0, _IS_BOOL, 0)
 ZEND_END_ARG_INFO()
@@ -120,6 +120,13 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_ExcelBook_setDefaultFont, 
 	ZEND_ARG_TYPE_INFO(0, font, IS_STRING, 0)
 	ZEND_ARG_TYPE_INFO(0, font_size, IS_DOUBLE, 0)
 ZEND_END_ARG_INFO()
+
+#if LIBXL_VERSION >= 0x05030000
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_ExcelBook_setLoadCallback, 0, 1, _IS_BOOL, 0)
+	ZEND_ARG_TYPE_INFO(0, callback, IS_CALLABLE, 1)
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, step_bytes, IS_LONG, 0, "10240")
+ZEND_END_ARG_INFO()
+#endif
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_ExcelBook_setLocale, 0, 1, IS_MIXED, 0)
 	ZEND_ARG_TYPE_INFO(0, locale, IS_STRING, 0)
@@ -1600,6 +1607,9 @@ ZEND_METHOD(ExcelBook, setDate1904);
 ZEND_METHOD(ExcelBook, getActiveSheet);
 ZEND_METHOD(ExcelBook, getDefaultFont);
 ZEND_METHOD(ExcelBook, setDefaultFont);
+#if LIBXL_VERSION >= 0x05030000
+ZEND_METHOD(ExcelBook, setLoadCallback);
+#endif
 ZEND_METHOD(ExcelBook, setLocale);
 ZEND_METHOD(ExcelBook, __construct);
 ZEND_METHOD(ExcelBook, setActiveSheet);
@@ -2067,6 +2077,9 @@ static const zend_function_entry class_ExcelBook_methods[] = {
 	ZEND_ME(ExcelBook, getActiveSheet, arginfo_class_ExcelBook_getActiveSheet, ZEND_ACC_PUBLIC)
 	ZEND_ME(ExcelBook, getDefaultFont, arginfo_class_ExcelBook_getDefaultFont, ZEND_ACC_PUBLIC)
 	ZEND_ME(ExcelBook, setDefaultFont, arginfo_class_ExcelBook_setDefaultFont, ZEND_ACC_PUBLIC)
+#if LIBXL_VERSION >= 0x05030000
+	ZEND_ME(ExcelBook, setLoadCallback, arginfo_class_ExcelBook_setLoadCallback, ZEND_ACC_PUBLIC)
+#endif
 	ZEND_ME(ExcelBook, setLocale, arginfo_class_ExcelBook_setLocale, ZEND_ACC_PUBLIC)
 	ZEND_ME(ExcelBook, __construct, arginfo_class_ExcelBook___construct, ZEND_ACC_PUBLIC)
 	ZEND_ME(ExcelBook, setActiveSheet, arginfo_class_ExcelBook_setActiveSheet, ZEND_ACC_PUBLIC)
