@@ -52,11 +52,14 @@ and point the configure flags at the appropriate header and library directories.
 
 Check the assets for the [release you want](https://github.com/iliaal/php_excel/releases)
 and select the archive matching your PHP minor version, architecture (x86 or
-x64), and thread-safety mode (TS or NTS). Release
-[2.10.0](https://github.com/iliaal/php_excel/releases/tag/2.10.0) publishes all
-four variants for each PHP minor from 8.1 through 8.6. The published DLLs are
-built against LibXL 5.3.0 and need a `libxl.dll` from 5.3.0 or later; with an
-older `libxl.dll` they disable themselves with a startup warning.
+x64), and thread-safety mode (TS or NTS). Both
+[3.0.0](https://github.com/iliaal/php_excel/releases/tag/3.0.0) and
+[2.10.0](https://github.com/iliaal/php_excel/releases/tag/2.10.0) list all four
+variants for each PHP minor from 8.1 through 8.6.
+
+The Windows builds for 3.0.0 use LibXL 5.3.0; the 2.10.0 builds used LibXL
+5.2.0.1. The startup check described above is in 3.0.0: if an older
+`libxl.dll` is loaded, the extension disables itself with a warning.
 
 ## 🛠️ Getting started
 
