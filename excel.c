@@ -5729,7 +5729,7 @@ EXCEL_METHOD(Sheet, readRange)
 			}
 			if (UNEXPECTED(php_excel_oom_pending())) {
 				/* The queued memory-limit error ends the script. */
-				zval_ptr_dtor(&row_value);
+				zval_ptr_dtor(return_value);
 				RETURN_FALSE;
 			}
 			{
