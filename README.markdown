@@ -21,8 +21,9 @@ and the corresponding library. Some APIs require a newer LibXL version.
 
 LibXL 5.3.0 changed font sizes from integers to doubles, so an extension built
 against LibXL headers older than 5.3.0 does not work with LibXL 5.3.0 or later,
-and the reverse. When the two don't match, the extension disables itself with a
-startup warning. Rebuild it whenever you upgrade LibXL across 5.3.0.
+and the reverse. Starting with php_excel 3.0.0, a mismatch disables the
+extension at startup with a warning. Rebuild it whenever you upgrade LibXL
+across 5.3.0.
 
 Via [PIE](https://github.com/php/pie) (PHP Foundation's PECL successor):
 
@@ -57,9 +58,12 @@ x64), and thread-safety mode (TS or NTS). Both
 [2.10.0](https://github.com/iliaal/php_excel/releases/tag/2.10.0) list all four
 variants for each PHP minor from 8.1 through 8.6.
 
-The Windows builds for 3.0.0 use LibXL 5.3.0; the 2.10.0 builds used LibXL
-5.2.0.1. The startup check described above is in 3.0.0: if an older
-`libxl.dll` is loaded, the extension disables itself with a warning.
+- **php_excel 3.0.0:** Use LibXL 5.3.0 with these archives. If PHP loads a
+  `libxl.dll` older than 5.3.0, php_excel disables itself at startup and warns.
+- **php_excel 2.10.0:** Use LibXL 5.2.0.1 with these archives. Do not substitute
+  a 5.3.0 or newer `libxl.dll`. This release has no startup check for the ABI
+  change: the extension can load without warning and corrupt the stack when
+  `ExcelBook::getDefaultFont()` is called.
 
 ## 🛠️ Getting started
 
