@@ -13,7 +13,7 @@ from pathlib import Path
 
 READ_RE = re.compile(r"\bphp_excel_read_cell(_with_type)?\s*\(")
 GUARD_RE = re.compile(r"\bphp_excel_oom_pending\s*\(")
-LOOP_RE = re.compile(r"\b(for|while)\b")
+KEYWORD_RE = re.compile(r"\b(do|for|while)\b")
 DEFAULT_PATH = Path("excel.c")
 
 
@@ -111,36 +111,43 @@ def _statement_end(text: str, i: int) -> int:
 
 
 def iter_loops(text: str):
-    """Yield (loop_kind, header_pos, body_start, body_end) for each for/while loop."""
+    """Yield (loop_kind, header_pos, body_start, body_end) for each for/while loop.
+
+    A `do` is paired only with the `while` that follows its body, so a `while`
+    inside the `do` body is still yielded.
+    """
     n = len(text)
     i = 0
-    # Skip a `while` that closes a do-while.
-    pending_do = False
+    closer = set()
     while i < n:
-        m = re.compile(r"\b(do|for|while)\b").search(text, i)
+        m = KEYWORD_RE.search(text, i)
         if not m:
             return
         kind = m.group(1)
-        i = m.end()
+        after = m.end()
         if kind == "do":
-            pending_do = True
+            body_start = _skip_space(text, after)
+            body_end = _statement_end(text, body_start)
+            j = _skip_space(text, body_end)
+            close = KEYWORD_RE.match(text, j)
+            if close and close.group(1) == "while":
+                closer.add(close.start())
+            i = body_start if body_start > after else after
             continue
-        if kind == "while" and pending_do:
-            # do { ... } while (...);
-            i = _skip_space(text, i)
+        if kind == "while" and m.start() in closer:
+            i = _skip_space(text, after)
             if i < n and text[i] == "(":
                 i = _match_paren(text, i) + 1
-            pending_do = False
             continue
-        pending_do = False
-        i = _skip_space(text, i)
+        i = _skip_space(text, after)
         if i >= n or text[i] != "(":
+            i = after
             continue
         header_end = _match_paren(text, i)
         body_start = _skip_space(text, header_end + 1)
         body_end = _statement_end(text, body_start)
         yield kind, m.start(), body_start, body_end
-        i = body_start  # walk inner loops too; search from inside the body
+        i = body_start if body_start > after else after
 
 
 def _read_name(m: re.Match) -> str:

@@ -29,18 +29,6 @@ jobs:
           coverage: none
       - run: composer validate --strict
 
-  oom-guard-lint:
-    name: OOM guard lint
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Self-test
-        run: python3 .github/scripts/oom_guard_lint_test.py
-      - name: Lint excel.c for unguarded read loops
-        run: python3 .github/scripts/oom_guard_lint.py excel.c
-
   pie-smoke:
     name: PIE install smoke
     runs-on: ubuntu-latest

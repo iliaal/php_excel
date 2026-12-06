@@ -3,7 +3,15 @@ name: OOM guard lint
 on:
   push:
     branches: [master]
+    paths:
+      - excel.c
+      - .github/scripts/oom_guard_lint*.py
+      - .github/workflows/oom-guard-lint.yml
   pull_request:
+    paths:
+      - excel.c
+      - .github/scripts/oom_guard_lint*.py
+      - .github/workflows/oom-guard-lint.yml
 
 permissions:
   contents: read

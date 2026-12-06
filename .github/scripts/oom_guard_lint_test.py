@@ -105,9 +105,9 @@ class LintTest(unittest.TestCase):
 
     def test_readrow_without_check_fails(self):
         p = run_lint(READROW_UNGUARDED)
-        # line 14 is the php_excel_read_cell call in the unguarded fixture
+        # line 15 is the php_excel_read_cell call in the unguarded fixture
         self.assertFail(p, "loop that calls php_excel_read_cell must check php_excel_oom_pending() before the read and free the partial result")
-        self.assertIn("excel.c:", p.stdout)
+        self.assertIn("excel.c:15:", p.stdout)
 
     def test_guard_after_read_fails(self):
         src = """
@@ -225,6 +225,69 @@ void f(void) {
 }
 """
         self.assertPass(run_lint(src))
+
+    def test_unguarded_while_inside_do_fails(self):
+        # A do's closer is the while after its body, not a while inside it.
+        src = """
+void f(void) {
+	do {
+		while (lc < n) {
+			php_excel_read_cell(row, lc, &value, sheet, book, b, &fmt, 1);
+			lc++;
+		}
+	} while (0);
+}
+"""
+        self.assertFail(
+            run_lint(src),
+            "loop that calls php_excel_read_cell must check php_excel_oom_pending() before the read and free the partial result",
+        )
+
+    def test_guarded_while_inside_do_passes(self):
+        src = """
+void f(void) {
+	do {
+		while (lc < n) {
+			if (php_excel_oom_pending()) {
+				return;
+			}
+			php_excel_read_cell(row, lc, &value, sheet, book, b, &fmt, 1);
+			lc++;
+		}
+	} while (0);
+}
+"""
+        self.assertPass(run_lint(src))
+
+    def test_guard_only_in_comment_fails(self):
+        src = """
+void f(void) {
+	while (lc < n) {
+		/* php_excel_oom_pending() */
+		php_excel_read_cell(row, lc, &value, sheet, book, b, &fmt, 1);
+		lc++;
+	}
+}
+"""
+        self.assertFail(
+            run_lint(src),
+            "loop that calls php_excel_read_cell must check php_excel_oom_pending() before the read and free the partial result",
+        )
+
+    def test_guard_only_in_string_fails(self):
+        src = """
+void f(void) {
+	while (lc < n) {
+		const char *s = "php_excel_oom_pending()";
+		php_excel_read_cell(row, lc, &value, sheet, book, b, &fmt, 1);
+		lc++;
+	}
+}
+"""
+        self.assertFail(
+            run_lint(src),
+            "loop that calls php_excel_read_cell must check php_excel_oom_pending() before the read and free the partial result",
+        )
 
     def test_repo_excel_c_passes(self):
         self.assertTrue(REPO_EXCEL.is_file(), f"missing {REPO_EXCEL}")
