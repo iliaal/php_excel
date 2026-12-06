@@ -40,11 +40,14 @@ if ($module === null) {
 }
 $code = <<<'CODE'
 register_shutdown_function(static function () {
-    echo "shutdown ran, partial result ", memory_get_usage() < 2097152 ? "freed" : "held", "\n";
+    // A row holds 1024 slots (16 KB), so leaking even one shows up here.
+    $grown = memory_get_usage() - $GLOBALS['before'];
+    echo "shutdown ran, partial result ", $grown < 8192 ? "freed" : "held ($grown bytes)", "\n";
 });
 $book = new ExcelBook(null, null, true);
 $sheet = $book->addSheet('Big');
 $sheet->write(1024, 1023, 1);
+$before = memory_get_usage();
 $sheet->readRange(1, 1024, 0, 1023, false);
 echo "returned\n";
 CODE;
