@@ -1,0 +1,26 @@
+name: OOM guard lint
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oom-guard-lint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  oom-guard-lint:
+    name: OOM guard lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Self-test
+        run: python3 .github/scripts/oom_guard_lint_test.py
+      - name: Lint excel.c for unguarded read loops
+        run: python3 .github/scripts/oom_guard_lint.py excel.c
