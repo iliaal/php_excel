@@ -5597,7 +5597,6 @@ EXCEL_METHOD(Sheet, readRow)
 		}
 		if (UNEXPECTED(php_excel_oom_pending())) {
 			/* The queued memory-limit error ends the script. */
-			zval_ptr_dtor(return_value);
 			RETURN_FALSE;
 		}
 
@@ -5669,7 +5668,6 @@ EXCEL_METHOD(Sheet, readCol)
 		}
 		if (UNEXPECTED(php_excel_oom_pending())) {
 			/* The queued memory-limit error ends the script. */
-			zval_ptr_dtor(return_value);
 			RETURN_FALSE;
 		}
 
@@ -5816,7 +5814,6 @@ EXCEL_METHOD(Sheet, readSparseRow)
 		}
 		if (UNEXPECTED(php_excel_oom_pending())) {
 			/* The queued memory-limit error ends the script. */
-			zval_ptr_dtor(return_value);
 			RETURN_FALSE;
 		}
 		/* Thread the probe into the read below instead of re-probing
@@ -5896,7 +5893,6 @@ EXCEL_METHOD(Sheet, readSparseCol)
 		}
 		if (UNEXPECTED(php_excel_oom_pending())) {
 			/* The queued memory-limit error ends the script. */
-			zval_ptr_dtor(return_value);
 			RETURN_FALSE;
 		}
 		/* Thread the probe into the read below instead of re-probing
