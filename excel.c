@@ -2346,6 +2346,20 @@ static zend_always_inline bool php_excel_validate_scope(zend_long arg)
 #define EXCEL_MAX_COL_XLS  255
 #define PHP_EXCEL_MAX_RANGE_CELLS 1048576
 
+/* Engines that define ZEND_HAS_OOM() (PHP 8.2.35+, 8.3.36+, 8.4.27+, 8.5.12+
+ * and 8.6) let the allocation that crosses memory_limit succeed and raise the
+ * error once the internal call returns. A read loop that keeps allocating
+ * after that reaches the hard limit (twice memory_limit by default), where the
+ * engine ends the process with _exit() and no shutdown. */
+static zend_always_inline bool php_excel_oom_pending(void)
+{
+#ifdef ZEND_HAS_OOM
+	return ZEND_HAS_OOM();
+#else
+	return false;
+#endif
+}
+
 /* Unresolvable parent falls back to XLS limits. */
 static zend_always_inline void php_excel_book_coord_limits(
 	excel_book_object *vb, zend_long *maxr, zend_long *maxc)
@@ -5712,6 +5726,12 @@ EXCEL_METHOD(Sheet, readRange)
 				zval_ptr_dtor(&row_value);
 				zval_ptr_dtor(return_value);
 				RETURN_THROWS();
+			}
+			if (UNEXPECTED(php_excel_oom_pending())) {
+				/* The queued memory-limit error ends the script. */
+				zval_ptr_dtor(&row_value);
+				zval_ptr_dtor(return_value);
+				RETURN_FALSE;
 			}
 			{
 				int read_rc = php_excel_read_cell((int) r, (int) c, &value, sheet, book, text_bobj, &format, read_formula);
