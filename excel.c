@@ -5421,14 +5421,20 @@ EXCEL_METHOD(Sheet, setCellFormat)
  * -1 when date→timestamp conversion failed (caller should use a dedicated
  * message, since the book error is unrelated).
  *
- * `format` is always a valid out-param: libxl rejects a NULL format in its
- * Read* calls, so every bulk reader passes a local handle even though only
- * read() exposes it to the caller. Date probing stays in both modes:
+ * Only read() exposes the format. The bulk readers pass NULL, but LibXL
+ * Read* calls still receive a valid scratch out-param. Date probing stays
+ * in both modes:
  * IsDate/unpack determines the returned value (timestamp vs double), so
  * skipping it would change results instead of just saving work. */
 static int php_excel_read_cell_with_type(int cell_type, int row, int col, zval *val, SheetHandle sheet, BookHandle book, excel_book_object *book_obj, FormatHandle *format, bool read_formula)
 {
 	const char *s;
+	FormatHandle scratch;
+	bool wanted_format = format != NULL;
+
+	if (!wanted_format) {
+		format = &scratch;
+	}
 	/* EMPTY cells never carry a formula, so the probe is pure overhead
 	 * there; every other type may hold one (including ERROR, whose cached
 	 * value can be a failed formula result). */
@@ -5443,7 +5449,9 @@ static int php_excel_read_cell_with_type(int cell_type, int row, int col, zval *
 
 	switch (cell_type) {
 		case CELLTYPE_EMPTY:
-			*format = xlSheetCellFormat(sheet, row, col);
+			if (wanted_format) {
+				*format = xlSheetCellFormat(sheet, row, col);
+			}
 			ZVAL_EMPTY_STRING(val);
 			return 1;
 
@@ -5486,7 +5494,9 @@ static int php_excel_read_cell_with_type(int cell_type, int row, int col, zval *
 			return 1;
 
 		case CELLTYPE_ERROR:
-			*format = xlSheetCellFormat(sheet, row, col);
+			if (wanted_format) {
+				*format = xlSheetCellFormat(sheet, row, col);
+			}
 			ZVAL_LONG(val, xlSheetReadError(sheet, row, col));
 			return 1;
 	}
@@ -5558,7 +5568,6 @@ EXCEL_METHOD(Sheet, readRow)
 	int lc;
 	SheetHandle sheet;
 	BookHandle book;
-	FormatHandle format;
 	bool read_formula = 1;
 
 	if (zend_parse_parameters(ZEND_NUM_ARGS(), "l|llb", &row, &col_start, &col_end, &read_formula) == FAILURE) {
@@ -5597,7 +5606,7 @@ EXCEL_METHOD(Sheet, readRow)
 		}
 
 		{
-			int read_rc = php_excel_read_cell(row, lc, &value, sheet, book, text_bobj, &format, read_formula);
+			int read_rc = php_excel_read_cell(row, lc, &value, sheet, book, text_bobj, NULL, read_formula);
 			if (read_rc != 1) {
 				zval_ptr_dtor(&value);
 				zval_ptr_dtor(return_value);
@@ -5626,7 +5635,6 @@ EXCEL_METHOD(Sheet, readCol)
 	int lc;
 	SheetHandle sheet;
 	BookHandle book;
-	FormatHandle format;
 	bool read_formula = 1;
 
 	if (zend_parse_parameters(ZEND_NUM_ARGS(), "l|llb", &col, &row_start, &row_end, &read_formula) == FAILURE) {
@@ -5664,7 +5672,7 @@ EXCEL_METHOD(Sheet, readCol)
 		}
 
 		{
-			int read_rc = php_excel_read_cell(lc, col, &value, sheet, book, text_bobj, &format, read_formula);
+			int read_rc = php_excel_read_cell(lc, col, &value, sheet, book, text_bobj, NULL, read_formula);
 			if (read_rc != 1) {
 				zval_ptr_dtor(&value);
 				zval_ptr_dtor(return_value);
@@ -5692,7 +5700,6 @@ EXCEL_METHOD(Sheet, readRange)
 	zend_ulong row_count, col_count;
 	SheetHandle sheet;
 	BookHandle book;
-	FormatHandle format;
 	bool read_formula = 1;
 
 	if (zend_parse_parameters(ZEND_NUM_ARGS(), "llll|b", &row_start, &row_end, &col_start, &col_end, &read_formula) == FAILURE) {
@@ -5734,7 +5741,7 @@ EXCEL_METHOD(Sheet, readRange)
 				RETURN_FALSE;
 			}
 			{
-				int read_rc = php_excel_read_cell((int) r, (int) c, &value, sheet, book, text_bobj, &format, read_formula);
+				int read_rc = php_excel_read_cell((int) r, (int) c, &value, sheet, book, text_bobj, NULL, read_formula);
 				if (read_rc != 1) {
 					zval_ptr_dtor(&value);
 					zval_ptr_dtor(&row_value);
@@ -5765,7 +5772,6 @@ EXCEL_METHOD(Sheet, readSparseRow)
 	int lr;
 	SheetHandle sheet;
 	BookHandle book;
-	FormatHandle format;
 	bool read_formula = 1;
 	bool default_end;
 
@@ -5812,7 +5818,7 @@ EXCEL_METHOD(Sheet, readSparseRow)
 		}
 		ZVAL_UNDEF(&value);
 		{
-			int read_rc = php_excel_read_cell_with_type(cell_type, (int) row, (int) c, &value, sheet, book, text_bobj, &format, read_formula);
+			int read_rc = php_excel_read_cell_with_type(cell_type, (int) row, (int) c, &value, sheet, book, text_bobj, NULL, read_formula);
 			if (read_rc != 1) {
 				zval_ptr_dtor(&value);
 				zval_ptr_dtor(return_value);
@@ -5840,7 +5846,6 @@ EXCEL_METHOD(Sheet, readSparseCol)
 	int lc;
 	SheetHandle sheet;
 	BookHandle book;
-	FormatHandle format;
 	bool read_formula = 1;
 	bool default_end;
 
@@ -5887,7 +5892,7 @@ EXCEL_METHOD(Sheet, readSparseCol)
 		}
 		ZVAL_UNDEF(&value);
 		{
-			int read_rc = php_excel_read_cell_with_type(cell_type, (int) r, (int) col, &value, sheet, book, text_bobj, &format, read_formula);
+			int read_rc = php_excel_read_cell_with_type(cell_type, (int) r, (int) col, &value, sheet, book, text_bobj, NULL, read_formula);
 			if (read_rc != 1) {
 				zval_ptr_dtor(&value);
 				zval_ptr_dtor(return_value);
