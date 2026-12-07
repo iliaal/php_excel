@@ -8,6 +8,7 @@ with the check deleted, or with the partial-result free deleted from the check's
 """
 from __future__ import annotations
 
+import importlib.util
 import re
 import subprocess
 import sys
@@ -17,6 +18,31 @@ from pathlib import Path
 
 LINT = Path(__file__).with_name("oom_guard_lint.py").resolve()
 REPO_EXCEL = Path(__file__).resolve().parents[2] / "excel.c"
+sys.dont_write_bytecode = True
+_spec = importlib.util.spec_from_file_location("oom_guard_lint", LINT)
+lint = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(lint)
+
+
+def line_of(src: str, needle: str) -> int:
+    """1-based line of the first occurrence of needle in src."""
+    return src[: src.index(needle)].count("\n") + 1
+
+
+def covering_guards(src: str) -> list[int]:
+    """Offsets of php_excel_oom_pending() calls that precede a read in some loop body."""
+    code = lint.strip_comments_and_strings(src)
+    found = set()
+    for _kind, _hdr, start, end in lint.iter_loops(code):
+        body = code[start:end]
+        reads = [r.start() for r in lint.READ_RE.finditer(body)]
+        for g in lint.GUARD_RE.finditer(body):
+            if any(g.start() < r for r in reads):
+                found.add(start + g.start())
+    return sorted(found)
+
+
+UNTERMINATED_QUOTE = "#if 0\n#error don't build this\n#endif\n"
 
 READROW_GUARDED = r"""
 EXCEL_METHOD(Sheet, readRow)
@@ -106,9 +132,9 @@ class LintTest(unittest.TestCase):
 
     def test_readrow_without_check_fails(self):
         p = run_lint(READROW_UNGUARDED)
-        # line 15 is the php_excel_read_cell call in the unguarded fixture
         self.assertFail(p, "loop that calls php_excel_read_cell must check php_excel_oom_pending() before the read and free the partial result")
-        self.assertIn("excel.c:15:", p.stdout)
+        line = line_of(READROW_UNGUARDED, "php_excel_read_cell(")
+        self.assertIn(f"excel.c:{line}:", p.stdout)
 
     def test_guard_after_read_fails(self):
         src = """
@@ -297,10 +323,10 @@ void f(void) {
         )
         self.assertNotEqual(src, READROW_GUARDED)
         p = run_lint(src)
-        # line 13 is the php_excel_oom_pending() check
+        line = line_of(src, "php_excel_oom_pending()")
         self.assertFail(
             p,
-            "excel.c:13: php_excel_oom_pending() check before php_excel_read_cell must free the "
+            f"excel.c:{line}: php_excel_oom_pending() check before php_excel_read_cell must free the "
             "partial result before returning: missing zval_ptr_dtor(return_value)",
         )
 
@@ -320,7 +346,7 @@ void f(void) {
             r"\1",
             src,
         )
-        self.assertGreaterEqual(n, 5)
+        self.assertEqual(n, len(covering_guards(src)))
         p = run_lint(mutant)
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         errs = [l for l in p.stdout.splitlines() if not l.startswith("::") and "must free the partial result" in l]
@@ -430,7 +456,7 @@ void f(void) {
 """
         self.assertFail(run_lint(src), "missing zval_ptr_dtor(return_value)")
 
-    def test_any_freeing_check_before_the_read_covers_it(self):
+    def test_every_check_before_the_read_must_free(self):
         src = """
 void f(void) {
 	array_init(return_value);
@@ -447,7 +473,135 @@ void f(void) {
 	}
 }
 """
+        # The second check leaks; the first one freeing does not excuse it.
+        p = run_lint(src)
+        line = line_of(src, "php_excel_oom_pending()) {\n\t\t\tnote_pending")
+        self.assertFail(p, f"excel.c:{line}: php_excel_oom_pending() check")
+        self.assertEqual(p.stdout.count("::error"), 1, p.stdout)
+
+    def test_error_names_the_recognised_free_and_handoff(self):
+        src = READROW_GUARDED.replace("\t\t\tzval_ptr_dtor(return_value);\n\t\t\tRETURN_FALSE;\n\t\t}\n\n", "\t\t\tRETURN_FALSE;\n\t\t}\n\n", 1)
+        self.assertNotEqual(src, READROW_GUARDED)
+        self.assertFail(
+            run_lint(src),
+            "(only a literal zval_ptr_dtor(X) counts as a free and only add_*zval() counts as "
+            "handing X off; an alias, macro, goto cleanup or other API is not seen)",
+        )
+
+    def test_unterminated_quote_does_not_hide_the_rest_of_the_file(self):
+        self.assertFail(
+            run_lint(UNTERMINATED_QUOTE + READROW_UNGUARDED),
+            "loop that calls php_excel_read_cell must check php_excel_oom_pending()",
+        )
+
+    def test_unguarded_do_while_loop_fails(self):
+        src = """
+void f(void) {
+	array_init(return_value);
+	do {
+		php_excel_read_cell(row, lc, &value, sheet, book, b, &fmt, 1);
+		lc++;
+	} while (lc < n);
+}
+"""
+        self.assertFail(
+            run_lint(src),
+            "loop that calls php_excel_read_cell must check php_excel_oom_pending() before the read and free the partial result",
+        )
+
+    def test_do_while_zero_is_not_a_loop(self):
+        src = """
+void f(void) {
+	do {
+		php_excel_read_cell(row, col, return_value, sheet, book, b, &fmt, 1);
+	} while ( 0 );
+}
+"""
         self.assertPass(run_lint(src))
+
+    def test_lowercase_return_before_the_free_fails(self):
+        src = READROW_GUARDED.replace(
+            "\t\t\tzval_ptr_dtor(return_value);\n\t\t\tRETURN_FALSE;\n\t\t}\n\n",
+            "\t\t\tif (x) return;\n\t\t\tzval_ptr_dtor(return_value);\n\t\t\tRETURN_FALSE;\n\t\t}\n\n",
+            1,
+        )
+        self.assertNotEqual(src, READROW_GUARDED)
+        self.assertFail(run_lint(src), "missing zval_ptr_dtor(return_value)")
+
+    def test_other_destructor_is_not_a_free(self):
+        src = READROW_GUARDED.replace(
+            "\t\t\tzval_ptr_dtor(return_value);\n\t\t\tRETURN_FALSE;\n\t\t}\n\n",
+            "\t\t\tzval_dtor(return_value);\n\t\t\tRETURN_FALSE;\n\t\t}\n\n",
+            1,
+        )
+        self.assertNotEqual(src, READROW_GUARDED)
+        self.assertFail(run_lint(src), "missing zval_ptr_dtor(return_value)")
+
+    def test_whitespace_in_the_freed_name_is_ignored(self):
+        src = self.READRANGE.replace("zval_ptr_dtor(&row_value);", "zval_ptr_dtor( & row_value );")
+        self.assertNotEqual(src, self.READRANGE)
+        self.assertPass(run_lint(src))
+
+    def test_nested_commas_in_the_array_name(self):
+        src = """
+void f(void) {
+	array_init(return_value);
+	array_init_size(&rows[IDX(r, c)], n);
+	add_next_index_zval(return_value, &rows[IDX(r, c)]);
+	while (lc < n) {
+		if (php_excel_oom_pending()) {
+			zval_ptr_dtor(return_value);
+			RETURN_FALSE;
+		}
+		php_excel_read_cell(row, lc, &value, sheet, book, b, &fmt, 1);
+		lc++;
+	}
+}
+"""
+        self.assertPass(run_lint(src))
+
+    def test_array_initialised_after_the_check_is_not_live(self):
+        src = """
+void f(void) {
+	array_init(return_value);
+	while (lc < n) {
+		zval tmp;
+		if (php_excel_oom_pending()) {
+			zval_ptr_dtor(return_value);
+			RETURN_FALSE;
+		}
+		php_excel_read_cell(row, lc, &value, sheet, book, b, &fmt, 1);
+		array_init(&tmp);
+		zval_ptr_dtor(&tmp);
+		lc++;
+	}
+}
+"""
+        self.assertPass(run_lint(src))
+
+    def test_repo_excel_c_has_five_guarded_loops(self):
+        src = REPO_EXCEL.read_text()
+        self.assertEqual(len(covering_guards(src)), 5)
+        # An apostrophe in a preprocessor line must not hide the readers.
+        self.assertEqual(len(covering_guards(UNTERMINATED_QUOTE + src)), 5)
+
+    def test_repo_readers_build_their_result_with_array_init(self):
+        # The lint only sees arrays made by array_init*(); a reader that builds
+        # return_value another way (RETVAL_ARR, ZVAL_ARR) would pass unchecked.
+        def unseen(src):
+            code = lint.strip_comments_and_strings(src)
+            return [g for g in covering_guards(src)
+                    if "return_value" not in lint.live_partial_results(code, g)]
+
+        src = REPO_EXCEL.read_text()
+        self.assertEqual(unseen(src), [])
+        mutant = src.replace(
+            "array_init_size(return_value, col_end - col_start + 1);",
+            "RETVAL_ARR(zend_new_array(col_end - col_start + 1));",
+            1,
+        )
+        self.assertNotEqual(mutant, src)
+        self.assertEqual(len(unseen(mutant)), 1)
 
     def test_repo_excel_c_passes(self):
         self.assertTrue(REPO_EXCEL.is_file(), f"missing {REPO_EXCEL}")
