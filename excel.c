@@ -5595,6 +5595,11 @@ EXCEL_METHOD(Sheet, readRow)
 			zval_ptr_dtor(return_value);
 			RETURN_THROWS();
 		}
+		if (UNEXPECTED(php_excel_oom_pending())) {
+			/* The queued memory-limit error ends the script. */
+			zval_ptr_dtor(return_value);
+			RETURN_FALSE;
+		}
 
 		{
 			int read_rc = php_excel_read_cell(row, lc, &value, sheet, book, text_bobj, &format, read_formula);
@@ -5661,6 +5666,11 @@ EXCEL_METHOD(Sheet, readCol)
 		if (EG(exception)) {
 			zval_ptr_dtor(return_value);
 			RETURN_THROWS();
+		}
+		if (UNEXPECTED(php_excel_oom_pending())) {
+			/* The queued memory-limit error ends the script. */
+			zval_ptr_dtor(return_value);
+			RETURN_FALSE;
 		}
 
 		{
@@ -5804,6 +5814,11 @@ EXCEL_METHOD(Sheet, readSparseRow)
 			zval_ptr_dtor(return_value);
 			RETURN_THROWS();
 		}
+		if (UNEXPECTED(php_excel_oom_pending())) {
+			/* The queued memory-limit error ends the script. */
+			zval_ptr_dtor(return_value);
+			RETURN_FALSE;
+		}
 		/* Thread the probe into the read below instead of re-probing
 		 * the same cell inside php_excel_read_cell. */
 		cell_type = xlSheetCellType(sheet, (int) row, (int) c);
@@ -5878,6 +5893,11 @@ EXCEL_METHOD(Sheet, readSparseCol)
 		if (EG(exception)) {
 			zval_ptr_dtor(return_value);
 			RETURN_THROWS();
+		}
+		if (UNEXPECTED(php_excel_oom_pending())) {
+			/* The queued memory-limit error ends the script. */
+			zval_ptr_dtor(return_value);
+			RETURN_FALSE;
 		}
 		/* Thread the probe into the read below instead of re-probing
 		 * the same cell inside php_excel_read_cell. */
