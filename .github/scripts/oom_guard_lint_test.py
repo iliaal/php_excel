@@ -3,11 +3,12 @@
 
 Each case is a small C snippet written to a throwaway file and checked by running the
 lint end to end (same path CI uses). A committed passing fixture is a reduced readRow
-loop with php_excel_oom_pending() before the read; the failing fixture is that loop
-with the check deleted.
+loop with php_excel_oom_pending() before the read; the failing fixtures are that loop
+with the check deleted, or with the partial-result free deleted from the check's branch.
 """
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 import tempfile
@@ -288,6 +289,165 @@ void f(void) {
             run_lint(src),
             "loop that calls php_excel_read_cell must check php_excel_oom_pending() before the read and free the partial result",
         )
+
+    def test_check_without_free_fails(self):
+        src = READROW_GUARDED.replace(
+            "\t\t\t/* The queued memory-limit error ends the script. */\n\t\t\tzval_ptr_dtor(return_value);\n",
+            "",
+        )
+        self.assertNotEqual(src, READROW_GUARDED)
+        p = run_lint(src)
+        # line 13 is the php_excel_oom_pending() check
+        self.assertFail(
+            p,
+            "excel.c:13: php_excel_oom_pending() check before php_excel_read_cell must free the "
+            "partial result before returning: missing zval_ptr_dtor(return_value)",
+        )
+
+    def test_free_after_return_fails(self):
+        src = READROW_GUARDED.replace(
+            "\t\t\tzval_ptr_dtor(return_value);\n\t\t\tRETURN_FALSE;\n\t\t}\n\n\t\t{",
+            "\t\t\tRETURN_FALSE;\n\t\t\tzval_ptr_dtor(return_value);\n\t\t}\n\n\t\t{",
+        )
+        self.assertNotEqual(src, READROW_GUARDED)
+        self.assertFail(run_lint(src), "missing zval_ptr_dtor(return_value)")
+
+    def test_repo_excel_c_without_guard_frees_fails(self):
+        # Drop the frees from every OOM branch of the real excel.c (the 722b3b1 mutant, all loops).
+        src = REPO_EXCEL.read_text()
+        mutant, n = re.subn(
+            r"(php_excel_oom_pending\(\)\)\) \{\n(?:\s*/\*[^\n]*\*/\n)?)(?:\s*zval_ptr_dtor\([^)]*\);\n)+",
+            r"\1",
+            src,
+        )
+        self.assertGreaterEqual(n, 5)
+        p = run_lint(mutant)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        errs = [l for l in p.stdout.splitlines() if not l.startswith("::") and "must free the partial result" in l]
+        self.assertEqual(len(errs), n, p.stdout)
+
+    READRANGE = """
+void f(void) {
+	array_init_size(return_value, rows);
+	for (r = 0; r < rows; r++) {
+		zval row_value;
+		array_init_size(&row_value, cols);
+		for (c = 0; c < cols; c++) {
+			if (UNEXPECTED(php_excel_oom_pending())) {
+				zval_ptr_dtor(&row_value);
+				zval_ptr_dtor(return_value);
+				RETURN_FALSE;
+			}
+			php_excel_read_cell(r, c, &value, sheet, book, b, &fmt, 1);
+			add_next_index_zval(&row_value, &value);
+		}
+		add_next_index_zval(return_value, &row_value);
+	}
+}
+"""
+
+    def test_row_array_freed_passes(self):
+        self.assertPass(run_lint(self.READRANGE))
+
+    def test_row_array_not_freed_fails(self):
+        src = self.READRANGE.replace("\t\t\t\tzval_ptr_dtor(&row_value);\n", "")
+        self.assertFail(run_lint(src), "missing zval_ptr_dtor(&row_value)")
+
+    def test_array_handed_off_before_check_need_not_be_freed(self):
+        src = """
+void f(void) {
+	zval meta;
+	array_init(return_value);
+	array_init(&meta);
+	add_assoc_zval(return_value, "meta", &meta);
+	while (lc < n) {
+		if (php_excel_oom_pending()) {
+			zval_ptr_dtor(return_value);
+			RETURN_FALSE;
+		}
+		php_excel_read_cell(row, lc, &value, sheet, book, b, &fmt, 1);
+		lc++;
+	}
+}
+"""
+        self.assertPass(run_lint(src))
+
+    def test_array_reinitialised_after_handoff_must_be_freed(self):
+        src = """
+void f(void) {
+	zval part;
+	array_init(return_value);
+	array_init(&part);
+	add_next_index_zval(return_value, &part);
+	array_init(&part);
+	while (lc < n) {
+		if (php_excel_oom_pending()) {
+			zval_ptr_dtor(return_value);
+			RETURN_FALSE;
+		}
+		php_excel_read_cell(row, lc, &part, sheet, book, b, &fmt, 1);
+		lc++;
+	}
+}
+"""
+        self.assertFail(run_lint(src), "missing zval_ptr_dtor(&part)")
+
+    def test_array_from_another_function_is_not_live(self):
+        src = """
+void g(void) {
+	zval other;
+	array_init(&other);
+}
+
+void f(void) {
+	array_init(return_value);
+	while (lc < n) {
+		if (php_excel_oom_pending()) {
+			zval_ptr_dtor(return_value);
+			RETURN_FALSE;
+		}
+		php_excel_read_cell(row, lc, &value, sheet, book, b, &fmt, 1);
+		lc++;
+	}
+}
+"""
+        self.assertPass(run_lint(src))
+
+    def test_check_outside_an_if_condition_fails(self):
+        src = """
+void f(void) {
+	array_init(return_value);
+	while (lc < n) {
+		bool stop = php_excel_oom_pending();
+		if (stop) {
+			zval_ptr_dtor(return_value);
+			RETURN_FALSE;
+		}
+		php_excel_read_cell(row, lc, &value, sheet, book, b, &fmt, 1);
+		lc++;
+	}
+}
+"""
+        self.assertFail(run_lint(src), "missing zval_ptr_dtor(return_value)")
+
+    def test_any_freeing_check_before_the_read_covers_it(self):
+        src = """
+void f(void) {
+	array_init(return_value);
+	while (lc < n) {
+		if (php_excel_oom_pending()) {
+			zval_ptr_dtor(return_value);
+			RETURN_FALSE;
+		}
+		if (php_excel_oom_pending()) {
+			note_pending();
+		}
+		php_excel_read_cell(row, lc, &value, sheet, book, b, &fmt, 1);
+		lc++;
+	}
+}
+"""
+        self.assertPass(run_lint(src))
 
     def test_repo_excel_c_passes(self):
         self.assertTrue(REPO_EXCEL.is_file(), f"missing {REPO_EXCEL}")
