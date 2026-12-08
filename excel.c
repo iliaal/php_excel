@@ -5421,9 +5421,9 @@ EXCEL_METHOD(Sheet, setCellFormat)
  * -1 when date→timestamp conversion failed (caller should use a dedicated
  * message, since the book error is unrelated).
  *
- * Only read() exposes the format. The bulk readers pass NULL, but LibXL
- * Read* calls still receive a valid scratch out-param. Date probing stays
- * in both modes:
+ * Only read() with a format argument exposes the format. Other reads pass
+ * NULL, but LibXL Read* calls still receive a valid scratch out-param.
+ * Date probing stays in both modes:
  * IsDate/unpack determines the returned value (timestamp vs double), so
  * skipping it would change results instead of just saving work. */
 static int php_excel_read_cell_with_type(int cell_type, int row, int col, zval *val, SheetHandle sheet, BookHandle book, excel_book_object *book_obj, FormatHandle *format, bool read_formula)
@@ -5961,7 +5961,7 @@ EXCEL_METHOD(Sheet, read)
 	CHECK_BOOK_AND_SHEET_GENERATION_PR(sheet_obj, book_obj);
 
 	{
-		int read_rc = php_excel_read_cell(row, col, return_value, sheet, book, book_obj, &format, read_formula);
+		int read_rc = php_excel_read_cell(row, col, return_value, sheet, book, book_obj, oformat ? &format : NULL, read_formula);
 		if (read_rc != 1) {
 			if (read_rc < 0) {
 				php_error_docref(NULL, E_WARNING, "Failed to convert Excel date to timestamp");
