@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
-"""Fail when a for/while loop in excel.c calls php_excel_read_cell without an OOM guard.
+"""Fail when a for/while/do loop in excel.c reads cells without an OOM guard that frees.
 
-A for or while body that calls php_excel_read_cell() or php_excel_read_cell_with_type()
-must call php_excel_oom_pending() before that read, so a pending memory-limit error can
-free the partial result instead of hitting PHP's hard limit.
+A for, while or do body (other than `do { } while (0)`) that calls php_excel_read_cell() or
+php_excel_read_cell_with_type() must call php_excel_oom_pending() before that read, so a
+pending memory-limit error stops the read instead of hitting PHP's hard limit.
+
+The guard must be the condition of an `if` whose branch frees the partial result before
+it returns: zval_ptr_dtor(X) for every X that the enclosing function passed to
+array_init()/array_init_size() before the guard and has not yet handed to an add_*zval()
+call (return_value, plus a row array still being filled, as in readRange). Every such
+check before the read must free, not just one of them. Only those two call forms are
+recognised; the error message says so.
 """
 from __future__ import annotations
 
@@ -14,6 +21,15 @@ from pathlib import Path
 READ_RE = re.compile(r"\bphp_excel_read_cell(_with_type)?\s*\(")
 GUARD_RE = re.compile(r"\bphp_excel_oom_pending\s*\(")
 KEYWORD_RE = re.compile(r"\b(do|for|while)\b")
+IF_RE = re.compile(r"\bif\s*\(")
+ARRAY_INIT_RE = re.compile(r"\barray_init(?:_size)?\s*\(")
+HANDOFF_RE = re.compile(r"\badd_\w*zval\s*\(")
+FREE_RE = re.compile(r"\bzval_ptr_dtor\s*\(")
+RETURN_RE = re.compile(r"\b(?:return|RETURN_\w+)\b")
+RECOGNISED = (
+    "only a literal zval_ptr_dtor(X) counts as a free and only add_*zval() counts as "
+    "handing X off; an alias, macro, goto cleanup or other API is not seen"
+)
 DEFAULT_PATH = Path("excel.c")
 
 
@@ -47,7 +63,10 @@ def strip_comments_and_strings(src: str) -> str:
             quote = c
             out.append(" ")
             i += 1
-            while i < n and src[i] != quote:
+            # A C literal cannot span a raw newline, so an unmatched quote (e.g. an
+            # apostrophe in `#error don't`) ends at the line end instead of hiding
+            # the rest of the file.
+            while i < n and src[i] != quote and src[i] != "\n":
                 if src[i] == "\\" and i + 1 < n:
                     out.append("\n" if src[i] == "\n" else " ")
                     out.append("\n" if src[i + 1] == "\n" else " ")
@@ -55,7 +74,7 @@ def strip_comments_and_strings(src: str) -> str:
                     continue
                 out.append("\n" if src[i] == "\n" else " ")
                 i += 1
-            if i < n:
+            if i < n and src[i] == quote:
                 out.append(" ")
                 i += 1
             continue
@@ -110,11 +129,15 @@ def _statement_end(text: str, i: int) -> int:
     return i
 
 
+ZERO_COND_RE = re.compile(r"\(\s*0\s*\)")
+
+
 def iter_loops(text: str):
-    """Yield (loop_kind, header_pos, body_start, body_end) for each for/while loop.
+    """Yield (loop_kind, header_pos, body_start, body_end) for each for/while/do loop.
 
     A `do` is paired only with the `while` that follows its body, so a `while`
-    inside the `do` body is still yielded.
+    inside the `do` body is still yielded. A `do { } while (0)` runs its body once,
+    so it is not a loop and is not yielded.
     """
     n = len(text)
     i = 0
@@ -130,8 +153,14 @@ def iter_loops(text: str):
             body_end = _statement_end(text, body_start)
             j = _skip_space(text, body_end)
             close = KEYWORD_RE.match(text, j)
+            once = False
             if close and close.group(1) == "while":
                 closer.add(close.start())
+                cond = _skip_space(text, close.end())
+                if cond < n and text[cond] == "(":
+                    once = bool(ZERO_COND_RE.fullmatch(text, cond, _match_paren(text, cond) + 1))
+            if not once:
+                yield kind, m.start(), body_start, body_end
             i = body_start if body_start > after else after
             continue
         if kind == "while" and m.start() in closer:
@@ -150,12 +179,88 @@ def iter_loops(text: str):
         i = body_start if body_start > after else after
 
 
+def _norm(expr: str) -> str:
+    return re.sub(r"\s+", "", expr)
+
+
+def _call_args(text: str, open_pos: int) -> list[str]:
+    """Split the argument list of the call whose '(' is at open_pos on top-level commas."""
+    close = _match_paren(text, open_pos)
+    args, depth, start = [], 0, open_pos + 1
+    for i in range(open_pos + 1, close):
+        c = text[i]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+        elif c == "," and depth == 0:
+            args.append(_norm(text[start:i]))
+            start = i + 1
+    args.append(_norm(text[start:close]))
+    return args
+
+
+def _function_start(text: str, pos: int) -> int:
+    """Index of the top-level '{' whose block holds pos, or 0 outside any block."""
+    depth, start = 0, 0
+    for i in range(pos):
+        c = text[i]
+        if c == "{":
+            if depth == 0:
+                start = i
+            depth += 1
+        elif c == "}":
+            depth -= 1
+    return start if depth > 0 else 0
+
+
+def live_partial_results(text: str, guard_pos: int) -> list[str]:
+    """Arrays the enclosing function initialised before guard_pos and has not handed off."""
+    func = text[_function_start(text, guard_pos):guard_pos]
+    events = [(m.start(), True, _call_args(func, m.end() - 1)[0])
+              for m in ARRAY_INIT_RE.finditer(func)]
+    events += [(m.start(), False, _call_args(func, m.end() - 1)[-1])
+               for m in HANDOFF_RE.finditer(func)]
+    live = []
+    for _pos, is_init, name in sorted(events):
+        if name in live:
+            live.remove(name)
+        if is_init:
+            live.append(name)
+    return live
+
+
+def guard_branch(text: str, guard_pos: int) -> str | None:
+    """Branch of the `if` whose condition holds guard_pos, or None."""
+    for m in IF_RE.finditer(text, _function_start(text, guard_pos), guard_pos):
+        open_pos = m.end() - 1
+        close = _match_paren(text, open_pos)
+        if open_pos < guard_pos < close:
+            start = _skip_space(text, close + 1)
+            return text[start:_statement_end(text, start)]
+    return None
+
+
+def missing_frees(text: str, guard_pos: int) -> list[str]:
+    """Partial results the guard's branch does not zval_ptr_dtor() before it returns."""
+    live = live_partial_results(text, guard_pos)
+    if not live:
+        return []
+    branch = guard_branch(text, guard_pos)
+    if branch is None:
+        return live
+    ret = RETURN_RE.search(branch)
+    upto = branch[:ret.start()] if ret else branch
+    freed = {_call_args(upto, m.end() - 1)[0] for m in FREE_RE.finditer(upto)}
+    return [x for x in live if x not in freed]
+
+
 def _read_name(m: re.Match) -> str:
     return "php_excel_read_cell_with_type" if m.group(1) else "php_excel_read_cell"
 
 
 def lint_text(src: str, filename: str = "excel.c") -> list[str]:
-    """Return error strings for unguarded read-cell calls inside for/while bodies."""
+    """Return error strings for unguarded read-cell calls inside loop bodies."""
     code = strip_comments_and_strings(src)
     errors = []
     seen = set()
@@ -164,7 +269,22 @@ def lint_text(src: str, filename: str = "excel.c") -> list[str]:
         guards = [body_start + g.start() for g in GUARD_RE.finditer(body)]
         for m in READ_RE.finditer(body):
             read_pos = body_start + m.start()
-            if any(g < read_pos for g in guards):
+            before = [g for g in guards if g < read_pos]
+            if before:
+                # Every check before the read must free: one that frees does not
+                # excuse a later one that leaks.
+                for g in before:
+                    gap = missing_frees(code, g)
+                    key = (filename, g, "free")
+                    if not gap or key in seen:
+                        continue
+                    seen.add(key)
+                    frees = ", ".join(f"zval_ptr_dtor({x})" for x in gap)
+                    errors.append(
+                        f"{filename}:{_line_at(src, g)}: php_excel_oom_pending() check before "
+                        f"{_read_name(m)} must free the partial result before returning: "
+                        f"missing {frees} ({RECOGNISED})"
+                    )
                 continue
             key = (filename, read_pos, _read_name(m))
             if key in seen:
