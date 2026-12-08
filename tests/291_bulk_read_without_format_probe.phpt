@@ -1,5 +1,5 @@
 --TEST--
-Bulk readers keep empty and error values while single reads expose their formats
+Reads with and without format output agree on empty and error cells
 --EXTENSIONS--
 excel
 --FILE--
@@ -21,6 +21,10 @@ foreach ([false, true] as $xlsx) {
         $sheet->cellType(1, 1) === ExcelSheet::CELLTYPE_ERROR,
         $value0 === '',
         $value1 === ExcelSheet::ERRORTYPE_DIV_0,
+        $sheet->read(1, 0) === $value0,
+        $sheet->read(1, 1) === $value1,
+        $sheet->read(1, 2) === 'ok',
+        $sheet->read(2, 0) === 7.0,
         $empty instanceof ExcelFormat && $empty->numberFormat() === ExcelFormat::NUMFORMAT_GENERAL,
         $err instanceof ExcelFormat && $err->numberFormat() === ExcelFormat::NUMFORMAT_TEXT,
         $sheet->readRow(1, 0, 2, false) === ['', $value1, 'ok'],

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Two-argument `ExcelSheet::read()` calls skip format lookups for empty cells and error values when returning the cell value. Returned values and reads that request a format are unchanged.
 - Bulk sheet readers skip unused format lookups when returning an empty cell or an error value. Returned values and single-cell format output are unchanged.
 
 ### Fixed
