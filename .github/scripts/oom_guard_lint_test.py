@@ -68,13 +68,19 @@ EXPECTED_LIVE_BY_READER = {
     "readSparseCol": ["return_value"],
 }
 
-# A top-level function definition starts at column 0: EXCEL_METHOD(...) or a C
-# function with or without `static`.
-# Its span runs to the next such header.
-TOP_LEVEL_HEADER_RE = re.compile(r"^(?:EXCEL_METHOD\(|(?:static\s+)?[A-Za-z_]\w*[\w\s\*]*?\b\w+\s*\()", re.M)
+# A function definition header is a class method macro (EXCEL_METHOD, PHP_METHOD,
+# ZEND_METHOD; indentation allowed), a PHP_*FUNCTION / ZEND_*FUNCTION macro, or a
+# column-0 C function with or without `static`. Its span runs to the next header.
+METHOD_MACRO = r"(?:EXCEL|PHP|ZEND)_METHOD\(\s*\w+\s*,\s*(\w+)\s*\)"
+FUNCTION_MACRO = r"((?:PHP|ZEND)_[A-Z_]*FUNCTION\(\s*\w+\s*\))"
+TOP_LEVEL_HEADER_RE = re.compile(
+    r"^(?:[ \t]*(?:EXCEL|PHP|ZEND)_METHOD\(|(?:PHP|ZEND)_[A-Z_]*FUNCTION\("
+    r"|(?:static\s+)?[A-Za-z_]\w*[\w\s\*]*?\b\w+\s*\()",
+    re.M,
+)
 GUARD_CALL_RE = re.compile(r"\bphp_excel_oom_pending\s*\(\s*\)")
 FUNCTION_HEADER_RE = re.compile(
-    r"(?:EXCEL_METHOD\(\s*\w+\s*,\s*(\w+)\s*\)"
+    r"[ \t]*(?:" + METHOD_MACRO + r"\s*\{|" + FUNCTION_MACRO + r"\s*\{"
     r"|(?:static\s+)?[A-Za-z_]\w*[\w\s\*]*?\b(\w+)\s*\([^;{}]*\)\s*\{)"
 )
 
@@ -95,7 +101,7 @@ def functions_calling_the_guard(src: str) -> dict[str, list[int]]:
             continue
         m = FUNCTION_HEADER_RE.match(code, h.start())
         if m:
-            defs.append((m.group(1) or m.group(2), h.start()))
+            defs.append((m.group(1) or m.group(2) or m.group(3), h.start()))
     found = {}
     for i, (name, start) in enumerate(defs):
         end = defs[i + 1][1] if i + 1 < len(defs) else len(code)
@@ -641,6 +647,35 @@ void f(void) {
 }
 """
         self.assertPass(run_lint(src))
+
+    def test_blanking_copy_matches_the_lint(self):
+        # The repo checks use their own copy of the lint's comment/string blanking;
+        # the two must agree, or one could hide a call the other sees.
+        src = REPO_EXCEL.read_text()
+        for text in (src, UNTERMINATED_QUOTE, UNTERMINATED_QUOTE + src, 'x = "a\\\nb"; y = \'\\\'\';\n'):
+            self.assertEqual(blank_comments_and_literals(text), lint.strip_comments_and_strings(text))
+
+    def test_guard_calls_are_credited_to_their_own_function(self):
+        # A reader written as PHP_METHOD / ZEND_METHOD, indented, or after a
+        # PHP_*_FUNCTION block keeps its own name instead of the previous function's.
+        src = (
+            "PHP_GINIT_FUNCTION(excel)\n{\n\tx = 1;\n}\n"
+            "PHP_METHOD(Sheet, readA)\n{\n\tif (php_excel_oom_pending()) {}\n}\n"
+            "static int helper(void)\n{\n\treturn 0;\n}\n"
+            "  ZEND_METHOD(Sheet, readB)\n{\n\tif (php_excel_oom_pending()) {}\n}\n"
+            "PHP_FUNCTION(excel_read)\n{\n\tif (php_excel_oom_pending()) {}\n}\n"
+        )
+        found = functions_calling_the_guard(src)
+        self.assertEqual(sorted(found), ["PHP_FUNCTION(excel_read)", "readA", "readB"])
+        self.assertEqual([len(found[k]) for k in sorted(found)], [1, 1, 1])
+
+    def test_repo_excel_c_every_guard_call_is_attributed(self):
+        code = blank_comments_and_literals(REPO_EXCEL.read_text())
+        found = functions_calling_the_guard(REPO_EXCEL.read_text())
+        self.assertEqual(
+            sorted(o for calls in found.values() for o in calls),
+            [g.start() for g in GUARD_CALL_RE.finditer(code)],
+        )
 
     def test_repo_excel_c_guard_calls_are_in_the_listed_readers(self):
         # The readers are listed by hand (EXPECTED_LIVE_BY_READER); the functions that
