@@ -29,17 +29,80 @@ def line_of(src: str, needle: str) -> int:
     return src[: src.index(needle)].count("\n") + 1
 
 
-def covering_guards(src: str) -> list[int]:
-    """Offsets of php_excel_oom_pending() calls that precede a read in some loop body."""
-    code = lint.strip_comments_and_strings(src)
-    found = set()
-    for _kind, _hdr, start, end in lint.iter_loops(code):
-        body = code[start:end]
-        reads = [r.start() for r in lint.READ_RE.finditer(body)]
-        for g in lint.GUARD_RE.finditer(body):
-            if any(g.start() < r for r in reads):
-                found.add(start + g.start())
-    return sorted(found)
+def blank_comments_and_literals(src: str) -> str:
+    """Own copy of comment/string blanking (offsets preserved), so the repo checks
+    below do not depend on the lint's strip_comments_and_strings()."""
+    out = []
+    i, n = 0, len(src)
+    while i < n:
+        if src.startswith("//", i):
+            j = src.find("\n", i)
+            j = n if j < 0 else j
+        elif src.startswith("/*", i):
+            j = src.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+        elif src[i] in "'\"":
+            quote = src[i]
+            j = i + 1
+            while j < n and src[j] != quote and src[j] != "\n":
+                j += 2 if src[j] == "\\" else 1
+            j = j + 1 if j < n and src[j] == quote else j
+        else:
+            out.append(src[i])
+            i += 1
+            continue
+        out.append("".join("\n" if ch == "\n" else " " for ch in src[i:j]))
+        i = j
+    return "".join(out)
+
+
+# The readers of excel.c and the partial results each one's php_excel_oom_pending()
+# check has live, listed by hand from excel.c. This is the independent reference for
+# the repo checks: they do not use lint.iter_loops or lint.live_partial_results to
+# decide which readers exist or which arrays they build.
+EXPECTED_LIVE_BY_READER = {
+    "readRow": ["return_value"],
+    "readCol": ["return_value"],
+    "readRange": ["return_value", "&row_value"],
+    "readSparseRow": ["return_value"],
+    "readSparseCol": ["return_value"],
+}
+
+# A top-level function definition starts at column 0: EXCEL_METHOD(...) or a C
+# function with or without `static`.
+# Its span runs to the next such header.
+TOP_LEVEL_HEADER_RE = re.compile(r"^(?:EXCEL_METHOD\(|(?:static\s+)?[A-Za-z_]\w*[\w\s\*]*?\b\w+\s*\()", re.M)
+GUARD_CALL_RE = re.compile(r"\bphp_excel_oom_pending\s*\(\s*\)")
+FUNCTION_HEADER_RE = re.compile(
+    r"(?:EXCEL_METHOD\(\s*\w+\s*,\s*(\w+)\s*\)"
+    r"|(?:static\s+)?[A-Za-z_]\w*[\w\s\*]*?\b(\w+)\s*\([^;{}]*\)\s*\{)"
+)
+
+
+def functions_calling_the_guard(src: str) -> dict[str, list[int]]:
+    """Map each top-level function definition that calls php_excel_oom_pending() to its call offsets.
+
+    The definition `php_excel_oom_pending(void)` is not a call and is not counted.
+    A column-0 `static` variable or a prototype is not a definition and does not
+    start a span, so a call after it stays with its own function.
+    """
+    code = blank_comments_and_literals(src)
+    defs = []
+    for h in TOP_LEVEL_HEADER_RE.finditer(code):
+        semi = code.find(";", h.start())
+        brace = code.find("{", h.start())
+        if brace < 0 or (0 <= semi < brace):
+            continue
+        m = FUNCTION_HEADER_RE.match(code, h.start())
+        if m:
+            defs.append((m.group(1) or m.group(2), h.start()))
+    found = {}
+    for i, (name, start) in enumerate(defs):
+        end = defs[i + 1][1] if i + 1 < len(defs) else len(code)
+        calls = [start + g.start() for g in GUARD_CALL_RE.finditer(code[start:end])]
+        if calls:
+            found.setdefault(name, []).extend(calls)
+    return found
 
 
 UNTERMINATED_QUOTE = "#if 0\n#error don't build this\n#endif\n"
@@ -346,7 +409,7 @@ void f(void) {
             r"\1",
             src,
         )
-        self.assertEqual(n, len(covering_guards(src)))
+        self.assertEqual(n, len(EXPECTED_LIVE_BY_READER))
         p = run_lint(mutant)
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         errs = [l for l in p.stdout.splitlines() if not l.startswith("::") and "must free the partial result" in l]
@@ -579,29 +642,44 @@ void f(void) {
 """
         self.assertPass(run_lint(src))
 
-    def test_repo_excel_c_has_five_guarded_loops(self):
+    def test_repo_excel_c_guard_calls_are_in_the_listed_readers(self):
+        # The readers are listed by hand (EXPECTED_LIVE_BY_READER); the functions that
+        # call the guard are found without lint.iter_loops.
+        expected = sorted(EXPECTED_LIVE_BY_READER)
         src = REPO_EXCEL.read_text()
-        self.assertEqual(len(covering_guards(src)), 5)
-        # An apostrophe in a preprocessor line must not hide the readers.
-        self.assertEqual(len(covering_guards(UNTERMINATED_QUOTE + src)), 5)
+        for text in (src, UNTERMINATED_QUOTE + src):
+            found = functions_calling_the_guard(text)
+            self.assertEqual(sorted(found), expected)
+            self.assertEqual([len(found[r]) for r in expected], [1] * len(expected))
 
     def test_repo_readers_build_their_result_with_array_init(self):
-        # The lint only sees arrays made by array_init*(); a reader that builds
-        # return_value another way (RETVAL_ARR, ZVAL_ARR) would pass unchecked.
-        def unseen(src):
+        # The lint only sees arrays made by array_init*(); a reader that builds a
+        # partial result another way (RETVAL_ARR, ZVAL_ARR) would pass unchecked.
+        # Each listed reader must show exactly its hand-listed live arrays, so
+        # readRange must show both return_value and &row_value.
+        def lint_live_by_reader(src):
             code = lint.strip_comments_and_strings(src)
-            return [g for g in covering_guards(src)
-                    if "return_value" not in lint.live_partial_results(code, g)]
+            return {
+                name: [lint.live_partial_results(code, g) for g in calls]
+                for name, calls in functions_calling_the_guard(src).items()
+            }
 
+        expected = {name: [live] for name, live in EXPECTED_LIVE_BY_READER.items()}
         src = REPO_EXCEL.read_text()
-        self.assertEqual(unseen(src), [])
-        mutant = src.replace(
-            "array_init_size(return_value, col_end - col_start + 1);",
-            "RETVAL_ARR(zend_new_array(col_end - col_start + 1));",
-            1,
-        )
-        self.assertNotEqual(mutant, src)
-        self.assertEqual(len(unseen(mutant)), 1)
+        self.assertEqual(lint_live_by_reader(src), expected)
+        for before, after in (
+            (
+                "array_init_size(return_value, col_end - col_start + 1);",
+                "RETVAL_ARR(zend_new_array(col_end - col_start + 1));",
+            ),
+            (
+                "array_init_size(&row_value, col_count);",
+                "ZVAL_ARR(&row_value, zend_new_array(col_count));",
+            ),
+        ):
+            mutant = src.replace(before, after, 1)
+            self.assertNotEqual(mutant, src)
+            self.assertNotEqual(lint_live_by_reader(mutant), expected, after)
 
     def test_repo_excel_c_passes(self):
         self.assertTrue(REPO_EXCEL.is_file(), f"missing {REPO_EXCEL}")
