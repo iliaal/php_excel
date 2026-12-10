@@ -5434,6 +5434,12 @@ typedef struct {
 	bool valid;
 	double serial;
 	zend_long timestamp;
+} php_excel_read_date_entry;
+
+/* The two most recently converted serials cover interleaved date columns. */
+typedef struct {
+	php_excel_read_date_entry recent;
+	php_excel_read_date_entry previous;
 } php_excel_read_date_cache;
 
 /* Returns 1 on success, 0 on failure (caller may use xlBookErrorMessage),
@@ -5489,16 +5495,19 @@ static int php_excel_read_cell_with_type(int cell_type, int row, int col, zval *
 			double d = xlSheetReadNum(sheet, row, col, format);
 			if (xlSheetIsDate(sheet, row, col)) {
 				zend_long dt;
-				if (date_cache && date_cache->valid && date_cache->serial == d) {
-					dt = date_cache->timestamp;
+				if (date_cache && date_cache->recent.valid && date_cache->recent.serial == d) {
+					dt = date_cache->recent.timestamp;
+				} else if (date_cache && date_cache->previous.valid && date_cache->previous.serial == d) {
+					dt = date_cache->previous.timestamp;
 				} else {
 					if (!_php_excel_date_unpack(book, d, &dt)) {
 						return -1;
 					}
 					if (date_cache) {
-						date_cache->serial = d;
-						date_cache->timestamp = dt;
-						date_cache->valid = true;
+						date_cache->previous = date_cache->recent;
+						date_cache->recent.serial = d;
+						date_cache->recent.timestamp = dt;
+						date_cache->recent.valid = true;
 					}
 				}
 				ZVAL_LONG(val, dt);
