@@ -1532,6 +1532,17 @@ static size_t php_excel_utf8_char_count(zend_string *value)
 	size_t count = 0;
 
 	while (p < end) {
+		/* An all-ASCII word contributes one character per byte. memcpy
+		 * keeps the load valid for unaligned strings on any byte order. */
+		if (*p < 0x80 && (size_t) (end - p) >= sizeof(uint64_t)) {
+			uint64_t bytes;
+			memcpy(&bytes, p, sizeof(bytes));
+			if ((bytes & UINT64_C(0x8080808080808080)) == 0) {
+				p += sizeof(bytes);
+				count += sizeof(bytes);
+				continue;
+			}
+		}
 		size_t width = php_excel_utf8_seq_len(p, end);
 
 		if (!width) {
