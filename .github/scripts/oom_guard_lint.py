@@ -10,7 +10,10 @@ it returns: zval_ptr_dtor(X) for every X that the enclosing function passed to
 array_init()/array_init_size() before the guard and has not yet handed to an add_*zval()
 call (return_value, plus a row array still being filled, as in readRange). Every such
 check before the read must free, not just one of them. Only those two call forms are
-recognised; the error message says so.
+recognised; the error message says so. The branch must then leave the function: the
+first top-level return/RETURN_*(), break, continue or goto in it must be a return, so a
+branch that frees and then breaks or falls through (and keeps using the freed array)
+fails.
 """
 from __future__ import annotations
 
@@ -26,6 +29,7 @@ ARRAY_INIT_RE = re.compile(r"\barray_init(?:_size)?\s*\(")
 HANDOFF_RE = re.compile(r"\badd_\w*zval\s*\(")
 FREE_RE = re.compile(r"\bzval_ptr_dtor\s*\(")
 RETURN_RE = re.compile(r"\b(?:return|RETURN_\w+)\b")
+JUMP_RE = re.compile(r"(return|RETURN_\w+|break|continue|goto)\b")
 RECOGNISED = (
     "only a literal zval_ptr_dtor(X) counts as a free and only add_*zval() counts as "
     "handing X off; an alias, macro, goto cleanup or other API is not seen"
@@ -255,6 +259,37 @@ def missing_frees(text: str, guard_pos: int) -> list[str]:
     return [x for x in live if x not in freed]
 
 
+def branch_exit(text: str, guard_pos: int) -> str | None:
+    """First top-level return/RETURN_*, break, continue or goto of the guard's branch.
+
+    None when the branch falls through or the guard is not an `if` condition. A jump
+    nested in a further statement (e.g. `if (x) return;`) is conditional and not counted.
+    """
+    branch = guard_branch(text, guard_pos)
+    if branch is None:
+        return None
+    body = branch[1:-1] if branch.startswith("{") else branch
+    i = 0
+    while True:
+        i = _skip_space(body, i)
+        if i >= len(body):
+            return None
+        jump = JUMP_RE.match(body, i)
+        if jump:
+            return jump.group(1)
+        i = max(_statement_end(body, i), i + 1)
+
+
+def leaves_without_return(text: str, guard_pos: int) -> str | None:
+    """How a branch that must free leaves instead of returning, or None if it returns."""
+    if not live_partial_results(text, guard_pos) or guard_branch(text, guard_pos) is None:
+        return None
+    exit_ = branch_exit(text, guard_pos)
+    if exit_ is not None and RETURN_RE.fullmatch(exit_):
+        return None
+    return f"leaves by {exit_}" if exit_ else "falls through"
+
+
 def _read_name(m: re.Match) -> str:
     return "php_excel_read_cell_with_type" if m.group(1) else "php_excel_read_cell"
 
@@ -274,6 +309,15 @@ def lint_text(src: str, filename: str = "excel.c") -> list[str]:
                 # Every check before the read must free: one that frees does not
                 # excuse a later one that leaks.
                 for g in before:
+                    leaves = leaves_without_return(code, g)
+                    key = (filename, g, "return")
+                    if leaves and key not in seen:
+                        seen.add(key)
+                        errors.append(
+                            f"{filename}:{_line_at(src, g)}: php_excel_oom_pending() check before "
+                            f"{_read_name(m)} must return after freeing the partial result: its "
+                            f"branch {leaves}"
+                        )
                     gap = missing_frees(code, g)
                     key = (filename, g, "free")
                     if not gap or key in seen:

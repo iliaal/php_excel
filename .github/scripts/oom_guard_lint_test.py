@@ -4,7 +4,8 @@
 Each case is a small C snippet written to a throwaway file and checked by running the
 lint end to end (same path CI uses). A committed passing fixture is a reduced readRow
 loop with php_excel_oom_pending() before the read; the failing fixtures are that loop
-with the check deleted, or with the partial-result free deleted from the check's branch.
+with the check deleted, with the partial-result free deleted from the check's branch, or
+with the branch breaking or falling through instead of returning after the free.
 """
 from __future__ import annotations
 
@@ -523,7 +524,10 @@ void f(void) {
 	}
 }
 """
-        self.assertFail(run_lint(src), "missing zval_ptr_dtor(return_value)")
+        p = run_lint(src)
+        self.assertFail(p, "missing zval_ptr_dtor(return_value)")
+        # No branch to inspect, so only the free is reported, not a return.
+        self.assertEqual(p.stdout.count("::error"), 1, p.stdout)
 
     def test_every_check_before_the_read_must_free(self):
         src = """
@@ -542,11 +546,92 @@ void f(void) {
 	}
 }
 """
-        # The second check leaks; the first one freeing does not excuse it.
+        # The second check leaks and falls through; the first one freeing does not excuse it.
         p = run_lint(src)
         line = line_of(src, "php_excel_oom_pending()) {\n\t\t\tnote_pending")
         self.assertFail(p, f"excel.c:{line}: php_excel_oom_pending() check")
+        errs = [l for l in p.stdout.splitlines() if l.startswith("::error")]
+        self.assertEqual(len(errs), 2, p.stdout)
+        self.assertTrue(all(f"excel.c:{line}:" in l for l in errs), p.stdout)
+
+    GUARD_BRANCH = "\t\t\tzval_ptr_dtor(return_value);\n\t\t\tRETURN_FALSE;\n\t\t}\n\n"
+
+    def with_guard_branch(self, body: str) -> str:
+        src = READROW_GUARDED.replace(self.GUARD_BRANCH, body + "\t\t}\n\n", 1)
+        self.assertNotEqual(src, READROW_GUARDED)
+        return src
+
+    def assertMustReturn(self, src: str, how: str):
+        p = run_lint(src)
+        line = line_of(src, "php_excel_oom_pending()")
+        self.assertFail(
+            p,
+            f"excel.c:{line}: php_excel_oom_pending() check before php_excel_read_cell must "
+            f"return after freeing the partial result: its branch {how}",
+        )
+        # The free is there, so the return is the only complaint.
+        self.assertNotIn("missing zval_ptr_dtor", p.stdout)
         self.assertEqual(p.stdout.count("::error"), 1, p.stdout)
+
+    def test_check_that_frees_then_leaves_the_loop_fails(self):
+        # Freeing return_value and then breaking keeps using the freed array.
+        for jump in ("break;", "continue;", "goto done;"):
+            with self.subTest(jump=jump):
+                src = self.with_guard_branch(f"\t\t\tzval_ptr_dtor(return_value);\n\t\t\t{jump}\n")
+                self.assertMustReturn(src, "leaves by " + jump.split()[0].rstrip(";"))
+
+    def test_check_that_frees_then_falls_through_fails(self):
+        src = self.with_guard_branch("\t\t\tzval_ptr_dtor(return_value);\n")
+        self.assertMustReturn(src, "falls through")
+
+    def test_break_before_the_return_fails(self):
+        src = self.with_guard_branch("\t\t\tzval_ptr_dtor(return_value);\n\t\t\tbreak;\n\t\t\tRETURN_FALSE;\n")
+        self.assertMustReturn(src, "leaves by break")
+
+    def test_conditional_return_does_not_count(self):
+        src = self.with_guard_branch(
+            "\t\t\tzval_ptr_dtor(return_value);\n\t\t\tif (fatal) {\n\t\t\t\tRETURN_FALSE;\n\t\t\t}\n\t\t\tbreak;\n"
+        )
+        self.assertMustReturn(src, "leaves by break")
+
+    def test_lowercase_return_after_the_free_passes(self):
+        src = self.with_guard_branch("\t\t\tzval_ptr_dtor(return_value);\n\t\t\treturn;\n")
+        self.assertPass(run_lint(src))
+
+    def test_return_after_other_statements_passes(self):
+        src = self.with_guard_branch(
+            "\t\t\tzval_ptr_dtor(return_value);\n\t\t\tif (fatal) {\n\t\t\t\tnote_pending();\n\t\t\t}\n\t\t\tRETURN_FALSE;\n"
+        )
+        self.assertPass(run_lint(src))
+
+    def test_check_with_nothing_to_free_may_break(self):
+        # Same scope as the free check: without a live partial result there is nothing
+        # freed that the code after the branch could still use.
+        src = """
+void f(void) {
+	while (lc < n) {
+		if (php_excel_oom_pending()) {
+			break;
+		}
+		php_excel_read_cell(row, lc, &value, sheet, book, b, &fmt, 1);
+		lc++;
+	}
+}
+"""
+        self.assertPass(run_lint(src))
+
+    def test_repo_excel_c_with_break_instead_of_return_fails(self):
+        src = REPO_EXCEL.read_text()
+        mutant, n = re.subn(
+            r"(php_excel_oom_pending\(\)\)\) \{\n(?:\s*/\*[^\n]*\*/\n)?(?:\s*zval_ptr_dtor\([^)]*\);\n)+\s*)RETURN_FALSE;",
+            r"\1break;",
+            src,
+        )
+        self.assertEqual(n, len(EXPECTED_LIVE_BY_READER))
+        p = run_lint(mutant)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        errs = [l for l in p.stdout.splitlines() if not l.startswith("::") and "its branch leaves by break" in l]
+        self.assertEqual(len(errs), n, p.stdout)
 
     def test_error_names_the_recognised_free_and_handoff(self):
         src = READROW_GUARDED.replace("\t\t\tzval_ptr_dtor(return_value);\n\t\t\tRETURN_FALSE;\n\t\t}\n\n", "\t\t\tRETURN_FALSE;\n\t\t}\n\n", 1)
