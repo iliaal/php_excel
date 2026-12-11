@@ -5447,10 +5447,11 @@ typedef struct {
 	zend_long timestamp;
 } php_excel_read_date_entry;
 
-/* The two most recently converted serials cover interleaved date columns. */
+/* Keep the last three cache misses for interleaved date columns. */
 typedef struct {
 	php_excel_read_date_entry recent;
 	php_excel_read_date_entry previous;
+	php_excel_read_date_entry oldest;
 } php_excel_read_date_cache;
 
 /* Returns 1 on success, 0 on failure (caller may use xlBookErrorMessage),
@@ -5510,12 +5511,15 @@ static int php_excel_read_cell_with_type(int cell_type, int row, int col, zval *
 					dt = date_cache->recent.timestamp;
 				} else if (date_cache && date_cache->previous.valid && date_cache->previous.serial == d) {
 					dt = date_cache->previous.timestamp;
+				} else if (date_cache && date_cache->oldest.valid && date_cache->oldest.serial == d) {
+					dt = date_cache->oldest.timestamp;
 				} else {
 					if (!_php_excel_date_unpack(book, d, &dt)) {
 						return -1;
 					}
 					if (date_cache) {
-						date_cache->previous = date_cache->recent;
+						date_cache->oldest = date_cache->previous;
+					date_cache->previous = date_cache->recent;
 						date_cache->recent.serial = d;
 						date_cache->recent.timestamp = dt;
 						date_cache->recent.valid = true;
