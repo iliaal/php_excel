@@ -3702,22 +3702,33 @@ EXCEL_METHOD(Book, getCustomFormat)
 static double _php_excel_date_pack(BookHandle book, zend_long ts)
 {
 	zend_string *formatted;
-	zend_long year;
-	int month, day, hour, minute, second;
-	int fields;
+	const char *p, *year_end;
+	uint64_t year = 0;
+	int fields[5];
 	double dt;
 
-	formatted = php_format_date("Y n j G i s", sizeof("Y n j G i s") - 1, (time_t) ts, true);
-	fields = sscanf(ZSTR_VAL(formatted), ZEND_LONG_FMT " %d %d %d %d %d",
-		&year, &month, &day, &hour, &minute, &second);
+	/* PHP emits a variable-width year followed by five two-digit fields. */
+	formatted = php_format_date("YmdHis", sizeof("YmdHis") - 1, (time_t) ts, true);
+	p = ZSTR_VAL(formatted);
+	if (ZSTR_LEN(formatted) < 14 || ZSTR_LEN(formatted) > 20 || *p == '-') {
+		zend_string_release(formatted);
+		return -1;
+	}
+	year_end = p + ZSTR_LEN(formatted) - 10;
+	for (; p < year_end; ++p) {
+		year = year * 10 + (*p - '0');
+	}
+	for (size_t i = 0; i < 5; ++i, p += 2) {
+		fields[i] = (p[0] - '0') * 10 + (p[1] - '0');
+	}
 	zend_string_release(formatted);
 	/* LibXL aliases dates before 1900 to valid serials (for example,
 	 * 1899-12-31 and 1900-01-01 both become 1 in the 1900 system). */
-	if (fields != 6 || year < 1900 || year > INT_MAX) {
+	if (year < 1900 || year > INT_MAX) {
 		return -1;
 	}
 
-	dt = xlBookDatePack(book, (int) year, month, day, hour, minute, second, 0);
+	dt = xlBookDatePack(book, (int) year, fields[0], fields[1], fields[2], fields[3], fields[4], 0);
 	/* Negative serials cannot be unpacked, and [0, 1) is reserved for
 	 * time-only values. This also excludes 1904-01-01 in the 1904 system. */
 	return dt < 1 ? -1 : dt;
