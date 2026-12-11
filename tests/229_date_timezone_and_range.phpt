@@ -26,6 +26,35 @@ var_dump($book->unpackDate($book->packDateValues(2038, 1, 19, 3, 14, 7)) === 214
 var_dump($book->unpackDate($book->packDateValues(1901, 12, 13, 20, 45, 52)) === -2147483647 - 1);
 $before32 = $book->unpackDate($book->packDateValues(1901, 12, 13, 20, 45, 51));
 var_dump(PHP_INT_SIZE === 4 ? $before32 === false : $before32 === -2147483649);
+// Fixed-width date fields still follow local time, preserve zeroes, and
+// round-trip year widths beyond four digits when the platform can hold them.
+foreach ([false, true] as $xlsx) {
+    $workbook = new ExcelBook(null, null, $xlsx);
+    $sheet = $workbook->addSheet('Date writes');
+    $first = gmmktime(3, 4, 5, 2, 9, 2024);
+    $second = gmmktime(23, 59, 58, 11, 29, 2024);
+    $row = [$first, $second + 0.75];
+    $ok = $sheet->write(1, 1, $first, null, ExcelFormat::AS_DATE)
+        && $sheet->writeRow(2, $row, 1, null, ExcelFormat::AS_DATE)
+        && $sheet->writeCol(3, $row, 1, null, ExcelFormat::AS_DATE);
+    var_dump($ok
+        && $sheet->read(1, 1) === $first
+        && $sheet->readRow(2, 1, 2) === [$first, $second]
+        && $sheet->readCol(3, 1, 2) === [$first, $second]);
+}
+$book->setDate1904(true);
+var_dump($book->packDate(gmmktime(12, 30, 45, 1, 1, 1904)) === false
+    && $book->packDate(gmmktime(0, 0, 0, 1, 2, 1904)) === 1.0);
+if (PHP_INT_SIZE >= 8) {
+    $book->setDate1904(false);
+    var_dump($book->packDate(gmmktime(3, 4, 5, 2, 9, 10000))
+        === $book->packDateValues(10000, 2, 9, 3, 4, 5));
+    var_dump($book->packDate(PHP_INT_MIN) === false
+        && $book->packDate(PHP_INT_MAX) === false
+        && $book->packDate(gmmktime(0, 0, 0, 1, 1, 2147483648)) === false);
+} else {
+    var_dump(true, true);
+}
 ?>
 --EXPECT--
 bool(true)
@@ -37,6 +66,11 @@ bool(true)
 int(0)
 int(43200)
 int(45000)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
+bool(true)
 bool(true)
 bool(true)
 bool(true)
