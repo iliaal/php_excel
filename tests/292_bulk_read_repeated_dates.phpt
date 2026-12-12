@@ -9,43 +9,54 @@ foreach ([false, true] as $xlsx) {
     $book = new ExcelBook(null, null, $xlsx);
     $book->setDate1904($xlsx);
     $sheet = $book->addSheet('Dated entries');
-    $a = strtotime('2026-01-15 12:00:00');
-    $b = strtotime('2026-07-15 12:00:00');
-
-    // Exercise grouped and alternating dates, with a third serial to evict one.
-    $c = strtotime('2026-08-21 15:00:00');
-    foreach ([1 => $a, 2 => 'SKU', 3 => $a, 4 => $b, 5 => $a, 6 => $b, 7 => $c, 8 => $a] as $i => $value) {
+    $entries = [
+        '2026-01-15 12:00:00', 'SKU', '2026-01-15 12:00:00',
+        '2026-07-15 12:00:00', '2026-08-21 15:00:00',
+        '2026-01-15 12:00:00', '2026-08-21 15:00:00', '2026-09-11 09:30:00',
+        '2026-07-15 12:00:00', '2026-01-15 12:00:00', '2026-09-11 09:30:00',
+    ];
+    // A, B, C, A hits the third slot; D then evicts A, so the next A misses.
+    $timestamps = static fn() => array_map(
+        static fn(string $entry) => $entry === 'SKU' ? $entry : strtotime($entry),
+        $entries
+    );
+    foreach ($timestamps() as $i => $value) {
+        $index = $i + 1;
         $type = is_int($value) ? ExcelFormat::AS_DATE : -1;
-        $sheet->write(1, $i, $value, null, $type);
-        if ($i > 1) {
-            $sheet->write($i, 1, $value, null, $type);
+        if (!$sheet->write(1, $index, $value, null, $type)
+            || ($index > 1 && !$sheet->write($index, 1, $value, null, $type))) {
+            throw new RuntimeException("Failed writing fixture cell $index");
         }
     }
 
     $check = static function (ExcelSheet $sheet, array $expected): void {
+        $end = count($expected);
         $results = [
-            $sheet->readRow(1, 1, 8),
-            $sheet->readCol(1, 1, 8),
-            $sheet->readSparseRow(1, 1, 8),
-            $sheet->readSparseCol(1, 1, 8),
-            $sheet->readRange(1, 8, 1, 8)[0],
+            $sheet->readRow(1, 1, $end),
+            $sheet->readCol(1, 1, $end),
+            $sheet->readSparseRow(1, 1, $end),
+            $sheet->readSparseCol(1, 1, $end),
         ];
         foreach ($results as $i => $values) {
             if (array_values($values) !== $expected) {
                 throw new RuntimeException("Wrong cell values in reader $i");
             }
-            if (in_array($i, [2, 3], true) && array_keys($values) !== range(1, 8)) {
+            if (in_array($i, [2, 3], true) && array_keys($values) !== range(1, $end)) {
                 throw new RuntimeException("Wrong sparse keys in reader $i");
             }
         }
+        $matrix = [$expected];
+        foreach (array_slice($expected, 1) as $value) {
+            $matrix[] = [$value, ...array_fill(0, $end - 1, '')];
+        }
+        if ($sheet->readRange(1, $end, 1, $end) !== $matrix) {
+            throw new RuntimeException('Wrong cell values in rectangular reader');
+        }
     };
 
-    $check($sheet, [$a, 'SKU', $a, $b, $a, $b, $c, $a]);
+    $check($sheet, $timestamps());
     date_default_timezone_set('America/Toronto');
-    $a = strtotime('2026-01-15 12:00:00');
-    $b = strtotime('2026-07-15 12:00:00');
-    $c = strtotime('2026-08-21 15:00:00');
-    $check($sheet, [$a, 'SKU', $a, $b, $a, $b, $c, $a]);
+    $check($sheet, $timestamps());
     echo $xlsx ? "XLSX OK\n" : "XLS OK\n";
 }
 ?>
