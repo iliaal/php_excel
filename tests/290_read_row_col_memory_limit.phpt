@@ -21,7 +21,7 @@ if (!$deferred) {
 ?>
 --FILE--
 <?php
-/* 180 cells of 30000 characters read back as about 5.4 MB of strings. With
+/* 180 distinct cells of 30000 characters read back as about 5.4 MB of strings. With
  * memory_limit=2M a read that ignores the pending error reaches the hard
  * limit (4 MB), where PHP prints "Hard memory limit" and calls _exit(). Each
  * reader must instead stop, free what it built, and let the ordinary
@@ -38,10 +38,10 @@ if ($module === null) {
     exit("FAIL: located module\n");
 }
 $calls = [
-    'readRow' => ['$sheet->write(1, $i, $text);', '$sheet->readRow(1, 1, 180);'],
-    'readCol' => ['$sheet->write($i, 1, $text);', '$sheet->readCol(1, 1, 180);'],
-    'readSparseRow' => ['$sheet->write(1, $i, $text);', '$sheet->readSparseRow(1, 1, 180);'],
-    'readSparseCol' => ['$sheet->write($i, 1, $text);', '$sheet->readSparseCol(1, 1, 180);'],
+    'readRow' => ['$sheet->write(1, $i, $value);', '$sheet->readRow(1, 1, 180);'],
+    'readCol' => ['$sheet->write($i, 1, $value);', '$sheet->readCol(1, 1, 180);'],
+    'readSparseRow' => ['$sheet->write(1, $i, $value);', '$sheet->readSparseRow(1, 1, 180);'],
+    'readSparseCol' => ['$sheet->write($i, 1, $value);', '$sheet->readSparseCol(1, 1, 180);'],
 ];
 foreach ($calls as $name => [$write, $read]) {
     $code = <<<CODE
@@ -52,8 +52,10 @@ register_shutdown_function(static function () {
 });
 \$book = new ExcelBook(null, null, true);
 \$sheet = \$book->addSheet('Big');
-\$text = str_repeat('x', 30000);
+\$text = str_repeat('x', 29997);
 for (\$i = 1; \$i <= 180; \$i++) {
+    // Adjacent duplicates now share memory; keep the test's allocation pressure.
+    \$value = sprintf('%03d', \$i) . \$text;
     $write
 }
 \$before = memory_get_usage();

@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Two-argument `ExcelSheet::read()` calls skip format lookups for empty cells and error values when returning the cell value. A 480-cell read took 87.51 µs instead of 120.86 µs on a sparse sheet and 118.73 µs instead of 146.02 µs on a half-populated sheet (LibXL 5.3.0). Returned values and reads that request a format are unchanged.
 - `ExcelBook::packDate()` and `AS_DATE` sheet writes read fixed-width PHP date fields without a formatted scan. Writing a 16-cell XLSX row of shipment timestamps with `ExcelSheet::writeRow()` took 14.10 µs instead of 22.28 µs per call on Linux x86-64 (AMD EPYC 9V74, PHP 8.4.28, LibXL 5.3.0). Cell values and date boundaries are unchanged.
 - Bulk sheet readers skip unused format lookups when returning an empty cell or an error value. Returned values and single-cell format output are unchanged.
+- Bulk sheet reads share a PHP string when a text cell of at least 32 bytes
+  matches the most recent text cell of at least 32 bytes within that read.
+  On AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28, LibXL 5.3.0), reading a
+  48-row mixed XLSX inventory range reduced incremental peak PHP memory
+  from 59,320 to 19,000 bytes with identical values.
 - UTF-8 text validation skips eight ASCII bytes at a time before LibXL writes the cell. Writing a 96-cell XLSX row of 357-byte inventory notes with `ExcelSheet::writeRow()` and `AS_TEXT` took 612.00 µs before and 545.24 µs after per call on Linux x86-64 (PHP 8.4.28, LibXL 5.3.0). Returned values are unchanged.
 - On UTF-8 books, `ExcelSheet::writeRow()` and `writeCol()` reuse preflight validation when cells share the same PHP string within one call. Writing 192 repeated localized inventory notes took 954.80 instead of 1,094.83 µs per row and 944.16 instead of 1,091.29 µs per column on PHP 8.4.28, LibXL 5.3.0, AMD EPYC 9V74 Linux x86-64. Cell values and error behavior are unchanged.
 
