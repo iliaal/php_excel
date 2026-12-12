@@ -6081,6 +6081,26 @@ static int php_excel_write_date_serial(SheetHandle sheet, BookHandle book, excel
 	return xlSheetWriteNum(sheet, row, col, dt, format);
 }
 
+typedef struct {
+	zend_long timestamp;
+	double serial;
+} php_excel_write_date_cache;
+
+static zend_always_inline double php_excel_pack_write_timestamp(
+		BookHandle book, zend_long timestamp, php_excel_write_date_cache *cache)
+{
+	if (cache && cache->serial >= 1 && cache->timestamp == timestamp) {
+		return cache->serial;
+	}
+	double serial = _php_excel_date_pack(book, timestamp);
+
+	if (cache && serial >= 1) {
+		cache->timestamp = timestamp;
+		cache->serial = serial;
+	}
+	return serial;
+}
+
 /* Explicit dtype must match a zval type that write_cell can honor; otherwise
  * write would silently store a different kind (e.g. string + AS_DATE → text). */
 static zend_always_inline int php_excel_dtype_matches_zval(zend_long dtype, zval *data)
@@ -6106,14 +6126,14 @@ static zend_always_inline int php_excel_dtype_matches_zval(zend_long dtype, zval
 	}
 }
 
-/* Pre-scan predicate for writeRow/writeCol: returns 0 when php_excel_write_cell
- * would reject this value for a PHP-side reason knowable without touching the
+/* Pre-scan for write/writeRow/writeCol: return the rejection reason (or NULL)
+ * for PHP-side checks knowable without touching the
  * sheet (unsupported type, embedded NUL, undecodable text, unpackable AS_DATE
  * timestamp). Lets the bulk writers reject a bad row up front instead of
  * committing the cells before it and returning false mid-loop. libxl-side
  * failures (style-table exhaustion, disk) remain non-atomic and are out of
  * scope. */
-static const char *php_excel_cell_value_rejection(const excel_book_object *book_obj, BookHandle book, zval *data, zend_long dtype, zend_string **validated_string)
+static const char *php_excel_cell_value_rejection(const excel_book_object *book_obj, BookHandle book, zval *data, zend_long dtype, zend_string **validated_string, php_excel_write_date_cache *date_cache)
 {
 try_again:
 	if (Z_TYPE_P(data) == IS_REFERENCE) {
@@ -6129,7 +6149,7 @@ try_again:
 		case IS_FALSE:
 			return NULL;
 		case IS_LONG:
-			if (dtype == PHP_EXCEL_DATE && _php_excel_date_pack(book, Z_LVAL_P(data)) == -1) {
+			if (dtype == PHP_EXCEL_DATE && php_excel_pack_write_timestamp(book, Z_LVAL_P(data), date_cache) == -1) {
 				return "timestamp is outside the range Excel can store as a date";
 			}
 			return NULL;
@@ -6139,7 +6159,7 @@ try_again:
 			}
 			if (dtype == PHP_EXCEL_DATE) {
 				if (!php_excel_double_in_long_range(Z_DVAL_P(data))
-				    || _php_excel_date_pack(book, (zend_long) Z_DVAL_P(data)) == -1) {
+				    || php_excel_pack_write_timestamp(book, (zend_long) Z_DVAL_P(data), date_cache) == -1) {
 					return "timestamp is outside the range Excel can store as a date";
 				}
 			}
@@ -6206,7 +6226,7 @@ static bool php_excel_formula_is_blank(const char *s, size_t len)
  * shortcut: callers must pre-scan with no userland in between (plain-array
  * traversal runs no user code), and libxl-side failures still
  * return 0 through the same paths. */
-static bool php_excel_write_cell_impl(SheetHandle sheet, excel_book_object *book_obj, int row, int col, zval *data, FormatHandle format, zend_long dtype, bool prevalidated)
+static bool php_excel_write_cell_impl(SheetHandle sheet, excel_book_object *book_obj, int row, int col, zval *data, FormatHandle format, zend_long dtype, bool prevalidated, php_excel_write_date_cache *date_cache)
 {
 	zend_string *data_zs;
 	BookHandle book = book_obj->book;
@@ -6229,7 +6249,7 @@ static bool php_excel_write_cell_impl(SheetHandle sheet, excel_book_object *book
 		case IS_LONG:
 			if (dtype == PHP_EXCEL_DATE) {
 				double dt;
-				if ((dt = _php_excel_date_pack(book, Z_LVAL_P(data))) == -1) {
+				if ((dt = php_excel_pack_write_timestamp(book, Z_LVAL_P(data), date_cache)) == -1) {
 					return 0;
 				}
 				return php_excel_write_date_serial(sheet, book, book_obj, row, col, dt, format);
@@ -6256,7 +6276,7 @@ static bool php_excel_write_cell_impl(SheetHandle sheet, excel_book_object *book
 				if (!php_excel_double_in_long_range(Z_DVAL_P(data))) {
 					return 0;
 				}
-				if ((dt = _php_excel_date_pack(book, (zend_long) Z_DVAL_P(data))) == -1) {
+				if ((dt = php_excel_pack_write_timestamp(book, (zend_long) Z_DVAL_P(data), date_cache)) == -1) {
 					return 0;
 				}
 				return php_excel_write_date_serial(sheet, book, book_obj, row, col, dt, format);
@@ -6335,7 +6355,7 @@ static bool php_excel_write_cell_impl(SheetHandle sheet, excel_book_object *book
 
 bool php_excel_write_cell(SheetHandle sheet, excel_book_object *book_obj, int row, int col, zval *data, FormatHandle format, zend_long dtype)
 {
-	return php_excel_write_cell_impl(sheet, book_obj, row, col, data, format, dtype, false);
+	return php_excel_write_cell_impl(sheet, book_obj, row, col, data, format, dtype, false, NULL);
 }
 
 EXCEL_METHOD(Sheet, write)
@@ -6378,7 +6398,7 @@ EXCEL_METHOD(Sheet, write)
 		EXCEL_REQUIRE_SAME_BOOK(oformat, object);
 	}
 	{
-		const char *rejection = php_excel_cell_value_rejection(book_obj, book, data, dtype, NULL);
+		const char *rejection = php_excel_cell_value_rejection(book_obj, book, data, dtype, NULL, NULL);
 		if (rejection) {
 			php_error_docref(NULL, E_WARNING, "Cell value cannot be written: %s", rejection);
 			RETURN_FALSE;
@@ -6449,6 +6469,9 @@ EXCEL_METHOD(Sheet, writeRow)
 			EXCEL_REQUIRE_SAME_BOOK(oformat, object);
 		}
 
+		/* No callbacks run between date validation and commit. Never keep
+		 * the packed timestamp after this call or across books/timezones. */
+		php_excel_write_date_cache date_cache = {0};
 		i = col;
 
 		{
@@ -6459,7 +6482,7 @@ EXCEL_METHOD(Sheet, writeRow)
 				if (EG(exception)) {
 					RETURN_THROWS();
 				}
-				rejection = php_excel_cell_value_rejection(book_obj, book, element, dtype, &validated_string);
+				rejection = php_excel_cell_value_rejection(book_obj, book, element, dtype, &validated_string, &date_cache);
 				if (rejection) {
 					php_error_docref(NULL, E_WARNING, "writeRow: value for column " ZEND_LONG_FMT " cannot be written: %s; no cells were modified", scan_col, rejection);
 					RETURN_FALSE;
@@ -6473,7 +6496,7 @@ EXCEL_METHOD(Sheet, writeRow)
 				RETURN_THROWS();
 			}
 			/* Pre-scan above proved every element committable; skip re-validation. */
-			if (!php_excel_write_cell_impl(sheet, book_obj, row, i++, element, (oformat ? format : 0), dtype, true)) {
+			if (!php_excel_write_cell_impl(sheet, book_obj, row, i++, element, (oformat ? format : 0), dtype, true, &date_cache)) {
 				php_error_docref(NULL, E_WARNING, "Failed to write cell in row " ZEND_LONG_FMT ", column " ZEND_LONG_FMT " with error '%s'", row, i-1, xlBookErrorMessage(book));
 				RETURN_FALSE;
 			}
@@ -6538,6 +6561,8 @@ EXCEL_METHOD(Sheet, writeCol)
 			EXCEL_REQUIRE_SAME_BOOK(oformat, object);
 		}
 
+		/* Share the last packed timestamp between validation and commit. */
+		php_excel_write_date_cache date_cache = {0};
 		i = row;
 
 		{
@@ -6548,7 +6573,7 @@ EXCEL_METHOD(Sheet, writeCol)
 				if (EG(exception)) {
 					RETURN_THROWS();
 				}
-				rejection = php_excel_cell_value_rejection(book_obj, book, element, dtype, &validated_string);
+				rejection = php_excel_cell_value_rejection(book_obj, book, element, dtype, &validated_string, &date_cache);
 				if (rejection) {
 					php_error_docref(NULL, E_WARNING, "writeCol: value for row " ZEND_LONG_FMT " cannot be written: %s; no cells were modified", scan_row, rejection);
 					RETURN_FALSE;
@@ -6562,7 +6587,7 @@ EXCEL_METHOD(Sheet, writeCol)
 				RETURN_THROWS();
 			}
 			/* Pre-scan above proved every element committable; skip re-validation. */
-			if (!php_excel_write_cell_impl(sheet, book_obj, i++, col, element, oformat ? format : 0, dtype, true)) {
+			if (!php_excel_write_cell_impl(sheet, book_obj, i++, col, element, oformat ? format : 0, dtype, true, &date_cache)) {
 				php_error_docref(NULL, E_WARNING, "Failed to write cell in row " ZEND_LONG_FMT ", column " ZEND_LONG_FMT " with error '%s'", i-1, col, xlBookErrorMessage(book));
 				RETURN_FALSE;
 			}
