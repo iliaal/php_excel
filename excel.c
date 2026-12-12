@@ -3356,25 +3356,42 @@ EXCEL_METHOD(Book, getSheetByName)
 
 	BOOK_FROM_OBJECT(book, object);
 
+	excel_book_object *book_obj = php_excel_book_object_fetch_object(Z_OBJ_P(object));
+	size_t needle_len = ZSTR_LEN(sheet_name_zs);
+	const char *needle = ZSTR_VAL(sheet_name_zs);
+
 	sheet_count = xlBookSheetCount(book);
-	for(sheet = 0; sheet < sheet_count; sheet++) {
-		SheetHandle sh = xlBookGetSheet(book, sheet);
-		if (sh) {
-			size_t needle_len = ZSTR_LEN(sheet_name_zs);
-			PHP_EXCEL_READ_TEXT(s, php_excel_resolve_book_obj(object), xlSheetName(sh));
-			if (s) {
-				size_t hay_len = strlen(s);
-				if (hay_len == needle_len &&
-				    ((case_s && !zend_binary_strcasecmp(s, hay_len, ZSTR_VAL(sheet_name_zs), needle_len)) ||
-				     (!case_s && !memcmp(s, ZSTR_VAL(sheet_name_zs), needle_len)))) {
-					ZVAL_OBJ(return_value, excel_object_new_sheet(excel_ce_sheet));
-					fo = Z_EXCEL_SHEET_OBJ_P(return_value);
-					fo->sheet = sh;
-					fo->book = book;
-					EXCEL_INIT_SHEET_PARENT(fo, object);
-					return;
-				}
+	for (sheet = 0; sheet < sheet_count; sheet++) {
+		SheetHandle sh = NULL;
+		if (book_obj->is_xlsx) {
+			PHP_EXCEL_READ_TEXT(s, book_obj, xlBookGetSheetName(book, sheet));
+		} else {
+			/* XLS keeps the original book-level name after a sheet rename. */
+			sh = xlBookGetSheet(book, sheet);
+			if (!sh) {
+				continue;
 			}
+			PHP_EXCEL_READ_TEXT(s, book_obj, xlSheetName(sh));
+		}
+		if (s) {
+			size_t hay_len = strlen(s);
+			if (hay_len != needle_len ||
+					(case_s ? zend_binary_strcasecmp(s, hay_len, needle, needle_len)
+					        : memcmp(s, needle, needle_len))) {
+				continue;
+			}
+			if (!sh) {
+				sh = xlBookGetSheet(book, sheet);
+			}
+			if (!sh) {
+				continue;
+			}
+			ZVAL_OBJ(return_value, excel_object_new_sheet(excel_ce_sheet));
+			fo = Z_EXCEL_SHEET_OBJ_P(return_value);
+			fo->sheet = sh;
+			fo->book = book;
+			EXCEL_INIT_SHEET_PARENT(fo, object);
+			return;
 		}
 	}
 

@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Bulk sheet readers now reuse either of the two most recently converted date serials within a single read. For a 48-row XLSX work-order sheet with two alternating date columns, `ExcelSheet::readRange()` took 89.48 µs instead of 177.38 µs per call on Linux x86-64 (PHP 8.4.28, LibXL 5.3.0). Returned values are unchanged.
 - `ExcelSheet::readRange()`, `readRow()`, `readCol()`, `readSparseRow()`, and `readSparseCol()` reuse the last date conversion when the next date cell has the same Excel serial within that read. For a 48-row inventory sheet with dates grouped across rows, `readRange()` took 122.63 µs before and 78.02 µs after per call on Linux x86-64 (PHP 8.4.28, LibXL 5.3.0). Returned values are unchanged.
+- `ExcelBook::getSheetByName()` checks XLSX names before opening a sheet
+  handle. On an unlicensed LibXL 5.3.0 build, mixed hits and misses in a loaded
+  64-tab XLSX workbook took 1,360.07 → 23.44 µs per lookup (PHP 8.4.28,
+  AMD EPYC 9V74 Linux x86-64). XLS still reads the live sheet names.
 - Two-argument `ExcelSheet::read()` calls skip format lookups for empty cells and error values when returning the cell value. A 480-cell read took 87.51 µs instead of 120.86 µs on a sparse sheet and 118.73 µs instead of 146.02 µs on a half-populated sheet (LibXL 5.3.0). Returned values and reads that request a format are unchanged.
 - `ExcelBook::packDate()` and `AS_DATE` sheet writes read fixed-width PHP date fields without a formatted scan. Writing a 16-cell XLSX row of shipment timestamps with `ExcelSheet::writeRow()` took 14.10 µs instead of 22.28 µs per call on Linux x86-64 (AMD EPYC 9V74, PHP 8.4.28, LibXL 5.3.0). Cell values and date boundaries are unchanged.
 - Bulk sheet readers skip unused format lookups when returning an empty cell or an error value. Returned values and single-cell format output are unchanged.
