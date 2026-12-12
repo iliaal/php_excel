@@ -42,6 +42,44 @@ foreach ([false, true] as $xlsx) {
         && $sheet->readRow(2, 1, 2) === [$first, $second]
         && $sheet->readCol(3, 1, 2) === [$first, $second]);
 }
+// Exercise a hit and replacement, int/float equivalence, and call-local timezone.
+foreach ([false, true] as $xlsx) {
+    $workbook = new ExcelBook(null, null, $xlsx);
+    $sheet = $workbook->addSheet('Repeated dates');
+    $numberFormat = $workbook->addFormat(); // Read the packed serial, not a timestamp.
+    $a = gmmktime(6, 4, 37, 2, 9, 2024);
+    $b = gmmktime(23, 59, 18, 11, 29, 2024);
+    $values = [$a, $b, $a, $a + 0.75, null, $a];
+    foreach ([true, false] as $row) {
+        $initialSerial = null;
+        foreach (['UTC', 'America/New_York'] as $zone) {
+            date_default_timezone_set($zone);
+            $serial = $workbook->packDate($a);
+            if ($initialSerial !== null) {
+                // A same-timestamp call must not reuse the previous timezone's serial.
+                $written = $row
+                    ? $sheet->writeRow(6, [$a, $a], 3, $numberFormat, ExcelFormat::AS_DATE)
+                    : $sheet->writeCol(13, [$a, $a], 3, $numberFormat, ExcelFormat::AS_DATE);
+                $actual = $row ? $sheet->readRow(6, 3, 4) : $sheet->readCol(13, 3, 4);
+                if (!$written || $actual !== [$serial, $serial]) {
+                    throw new RuntimeException('Incorrect cached date serial for ' . $zone);
+                }
+            }
+            $other = $workbook->packDate($b);
+            $want = [$serial, $other, $serial, $serial, null, $serial];
+            $written = $row
+                ? $sheet->writeRow(5, $values, 3, $numberFormat, ExcelFormat::AS_DATE)
+                : $sheet->writeCol(12, $values, 3, $numberFormat, ExcelFormat::AS_DATE);
+            $actual = $row ? $sheet->readRow(5, 3, 8) : $sheet->readCol(12, 3, 8);
+            if (!$written || $actual !== $want || $serial === $initialSerial) {
+                throw new RuntimeException('Incorrect cached date serial for ' . $zone);
+            }
+            $initialSerial = $serial;
+        }
+    }
+}
+date_default_timezone_set('UTC');
+echo "bulk date cache preserves values and timezone\n";
 $book->setDate1904(true);
 var_dump($book->packDate(gmmktime(12, 30, 45, 1, 1, 1904)) === false
     && $book->packDate(gmmktime(0, 0, 0, 1, 2, 1904)) === 1.0);
@@ -72,6 +110,7 @@ bool(true)
 bool(true)
 bool(true)
 bool(true)
+bulk date cache preserves values and timezone
 bool(true)
 bool(true)
 bool(true)
