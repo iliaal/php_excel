@@ -5474,6 +5474,34 @@ typedef struct {
 	php_excel_read_date_entry oldest;
 } php_excel_read_date_cache;
 
+/* Cache returned text, not LibXL's conversion buffer. Bulk results own each
+ * string until the whole read returns or stops on an error. */
+static zend_always_inline void php_excel_set_read_text(zval *val, const char *s, php_excel_read_date_cache *cache)
+{
+	if (!cache) {
+		ZVAL_STRING(val, s);
+		return;
+	}
+
+	size_t len = strlen(s);
+	if (len >= 32) {
+		zend_string *text = cache->text;
+		if (!text || ZSTR_LEN(text) != len || memcmp(ZSTR_VAL(text), s, len) != 0) {
+			text = cache->previous_text;
+			if (!text || ZSTR_LEN(text) != len || ZSTR_VAL(text)[len - 1] != s[len - 1]
+				|| memcmp(ZSTR_VAL(text), s, len) != 0) {
+				ZVAL_STRINGL(val, s, len);
+				cache->previous_text = cache->text;
+				cache->text = Z_STR_P(val);
+				return;
+			}
+		}
+		ZVAL_STR_COPY(val, text);
+	} else {
+		ZVAL_STRINGL(val, s, len);
+	}
+}
+
 /* Returns 1 on success, 0 on failure (caller may use xlBookErrorMessage),
  * -1 when date→timestamp conversion failed (caller should use a dedicated
  * message, since the book error is unrelated).
@@ -5500,7 +5528,7 @@ static int php_excel_read_cell_with_type(int cell_type, int row, int col, zval *
 		if (!s) {
 			return 0;
 		}
-		ZVAL_STRING(val, (char *)s);
+		php_excel_set_read_text(val, s, date_cache);
 		return 1;
 	}
 
@@ -5557,28 +5585,7 @@ static int php_excel_read_cell_with_type(int cell_type, int row, int col, zval *
 			if (!s) {
 				return 0;
 			}
-			if (date_cache) {
-				size_t len = strlen(s);
-
-				if (len >= 32) {
-					zend_string *text = date_cache->text;
-					if (!text || ZSTR_LEN(text) != len || memcmp(ZSTR_VAL(text), s, len) != 0) {
-						text = date_cache->previous_text;
-						if (!text || ZSTR_LEN(text) != len || ZSTR_VAL(text)[len - 1] != s[len - 1]
-							|| memcmp(ZSTR_VAL(text), s, len) != 0) {
-							ZVAL_STRINGL(val, s, len);
-							date_cache->previous_text = date_cache->text;
-							date_cache->text = Z_STR_P(val);
-							return 1;
-						}
-					}
-					ZVAL_STR_COPY(val, text);
-				} else {
-					ZVAL_STRINGL(val, s, len);
-				}
-			} else {
-				ZVAL_STRING(val, (char *)s);
-			}
+			php_excel_set_read_text(val, s, date_cache);
 			return 1;
 		}
 
