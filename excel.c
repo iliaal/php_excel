@@ -5466,8 +5466,9 @@ typedef struct {
 
 /* Keep the last three cache misses for interleaved date columns. */
 typedef struct {
-	/* Borrowed from an earlier result cell; valid only during this bulk read. */
+	/* Borrowed from earlier result cells: keep the last two long-text misses. */
 	zend_string *text;
+	zend_string *previous_text;
 	php_excel_read_date_entry recent;
 	php_excel_read_date_entry previous;
 	php_excel_read_date_entry oldest;
@@ -5561,12 +5562,17 @@ static int php_excel_read_cell_with_type(int cell_type, int row, int col, zval *
 
 				if (len >= 32) {
 					zend_string *text = date_cache->text;
-					if (text && ZSTR_LEN(text) == len && memcmp(ZSTR_VAL(text), s, len) == 0) {
-						ZVAL_STR_COPY(val, text);
-					} else {
-						ZVAL_STRINGL(val, s, len);
-						date_cache->text = Z_STR_P(val);
+					if (!text || ZSTR_LEN(text) != len || memcmp(ZSTR_VAL(text), s, len) != 0) {
+						text = date_cache->previous_text;
+						if (!text || ZSTR_LEN(text) != len || ZSTR_VAL(text)[len - 1] != s[len - 1]
+							|| memcmp(ZSTR_VAL(text), s, len) != 0) {
+							ZVAL_STRINGL(val, s, len);
+							date_cache->previous_text = date_cache->text;
+							date_cache->text = Z_STR_P(val);
+							return 1;
+						}
 					}
+					ZVAL_STR_COPY(val, text);
 				} else {
 					ZVAL_STRINGL(val, s, len);
 				}
