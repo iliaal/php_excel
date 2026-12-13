@@ -6123,19 +6123,30 @@ static int php_excel_write_date_serial(SheetHandle sheet, BookHandle book, excel
 typedef struct {
 	zend_long timestamp;
 	double serial;
+} php_excel_write_date_entry;
+
+typedef struct {
+	php_excel_write_date_entry recent;
+	php_excel_write_date_entry previous;
 } php_excel_write_date_cache;
 
 static zend_always_inline double php_excel_pack_write_timestamp(
 		BookHandle book, zend_long timestamp, php_excel_write_date_cache *cache)
 {
-	if (cache && cache->serial >= 1 && cache->timestamp == timestamp) {
-		return cache->serial;
+	if (cache) {
+		if (cache->recent.timestamp == timestamp && cache->recent.serial >= 1) {
+			return cache->recent.serial;
+		}
+		if (cache->previous.timestamp == timestamp && cache->previous.serial >= 1) {
+			return cache->previous.serial;
+		}
 	}
 	double serial = _php_excel_date_pack(book, timestamp);
 
 	if (cache && serial >= 1) {
-		cache->timestamp = timestamp;
-		cache->serial = serial;
+		cache->previous = cache->recent;
+		cache->recent.timestamp = timestamp;
+		cache->recent.serial = serial;
 	}
 	return serial;
 }
@@ -6600,7 +6611,7 @@ EXCEL_METHOD(Sheet, writeCol)
 			EXCEL_REQUIRE_SAME_BOOK(oformat, object);
 		}
 
-		/* Share the last packed timestamp between validation and commit. */
+		/* Reuse packed timestamps between validation and commit. */
 		php_excel_write_date_cache date_cache = {0};
 		i = row;
 
