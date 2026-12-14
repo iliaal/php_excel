@@ -6189,7 +6189,7 @@ static zend_always_inline int php_excel_dtype_matches_zval(zend_long dtype, zval
  * committing the cells before it and returning false mid-loop. libxl-side
  * failures (style-table exhaustion, disk) remain non-atomic and are out of
  * scope. */
-static const char *php_excel_cell_value_rejection(const excel_book_object *book_obj, BookHandle book, zval *data, zend_long dtype, zend_string **validated_string, php_excel_write_date_cache *date_cache)
+static const char *php_excel_cell_value_rejection(const excel_book_object *book_obj, BookHandle book, zval *data, zend_long dtype, zend_string *validated_strings[2], php_excel_write_date_cache *date_cache)
 {
 try_again:
 	if (Z_TYPE_P(data) == IS_REFERENCE) {
@@ -6221,7 +6221,8 @@ try_again:
 			}
 			return NULL;
 		case IS_STRING:
-			if (validated_string && *validated_string == Z_STR_P(data)) {
+			if (validated_strings && (validated_strings[0] == Z_STR_P(data)
+					|| validated_strings[1] == Z_STR_P(data))) {
 				return NULL;
 			}
 			if (ZSTR_LEN(Z_STR_P(data)) > 0 && memchr(ZSTR_VAL(Z_STR_P(data)), 0, ZSTR_LEN(Z_STR_P(data)))) {
@@ -6249,10 +6250,12 @@ try_again:
 					return "numeric string does not represent a finite number";
 				}
 			}
-			/* Only cache UTF-8 validation inside the callback-free pre-scan.
+			/* Keep the last two distinct pointers in this callback-free UTF-8
+			 * pre-scan. The input array owns them and dtype is fixed for the call.
 			 * Other decoders can depend on the current LC_CTYPE locale. */
-			if (validated_string && book_obj && book_obj->text_utf8_decoder) {
-				*validated_string = Z_STR_P(data);
+			if (validated_strings && book_obj && book_obj->text_utf8_decoder) {
+				validated_strings[1] = validated_strings[0];
+				validated_strings[0] = Z_STR_P(data);
 			}
 			return NULL;
 		case IS_REFERENCE:
@@ -6532,13 +6535,13 @@ EXCEL_METHOD(Sheet, writeRow)
 
 		{
 			zend_long scan_col = col;
-			zend_string *validated_string = NULL;
+			zend_string *validated_strings[2] = {NULL, NULL};
 			ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(data), element) {
 				const char *rejection;
 				if (EG(exception)) {
 					RETURN_THROWS();
 				}
-				rejection = php_excel_cell_value_rejection(book_obj, book, element, dtype, &validated_string, &date_cache);
+				rejection = php_excel_cell_value_rejection(book_obj, book, element, dtype, validated_strings, &date_cache);
 				if (rejection) {
 					php_error_docref(NULL, E_WARNING, "writeRow: value for column " ZEND_LONG_FMT " cannot be written: %s; no cells were modified", scan_col, rejection);
 					RETURN_FALSE;
@@ -6623,13 +6626,13 @@ EXCEL_METHOD(Sheet, writeCol)
 
 		{
 			zend_long scan_row = row;
-			zend_string *validated_string = NULL;
+			zend_string *validated_strings[2] = {NULL, NULL};
 			ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(data), element) {
 				const char *rejection;
 				if (EG(exception)) {
 					RETURN_THROWS();
 				}
-				rejection = php_excel_cell_value_rejection(book_obj, book, element, dtype, &validated_string, &date_cache);
+				rejection = php_excel_cell_value_rejection(book_obj, book, element, dtype, validated_strings, &date_cache);
 				if (rejection) {
 					php_error_docref(NULL, E_WARNING, "writeCol: value for row " ZEND_LONG_FMT " cannot be written: %s; no cells were modified", scan_row, rejection);
 					RETURN_FALSE;

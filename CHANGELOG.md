@@ -32,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (PHP 8.4.28, LibXL 5.3.0), writing 192 alternating shift dates took
   39.98 instead of 144.96 µs per row and 43.69 instead of 151.54 µs per
   column. Stored dates are unchanged.
+- On UTF-8 books, `ExcelSheet::writeRow()` and `writeCol()` reuse preflight
+  validation for the two most recently added PHP string pointers in that call.
+  Writing 192 alternating localized inventory notes took 587.02 instead of
+  665.66 µs per row and 578.57 instead of 669.21 µs per column (PHP 8.4.28,
+  LibXL 5.3.0, AMD EPYC 9V74 Linux x86-64). Cell values and diagnostics
+  are unchanged.
 
 ### Fixed
 - ExcelSheet::readRange(), readRow(), readCol(), readSparseRow() and readSparseCol() stop reading as soon as a memory-limit error is pending, free the partial result, and let the usual "Allowed memory size exhausted" fatal error end the script, with shutdown functions running. On PHP 8.2.35+, 8.3.36+, 8.4.27+, 8.5.12+ and 8.6, which defer that error until the call returns, a large read kept going until twice memory_limit, where PHP ends the process without shutdown; under FrankenPHP that took down the whole server process.
