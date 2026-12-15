@@ -28,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   two recurring formulas via `ExcelSheet::readRange()` used 13,464 instead of
   23,992 bytes of incremental peak PHP memory on AMD EPYC 9V74 Linux x86-64
   (PHP 8.4.28, LibXL 5.3.0). Returned formulas and values are unchanged.
+- Bulk sheet reads reuse matching cell text and formula source from 4 to 31
+  bytes within the same read, separately from the long-string cache. On AMD
+  EPYC 9V74 Linux x86-64 (PHP 8.4.28, LibXL 5.3.0), reading 240 shipment
+  statuses with `ExcelSheet::readCol()` used 8,312 instead of 15,928 bytes
+  of incremental peak PHP memory. Returned values are unchanged.
 - UTF-8 text validation skips eight ASCII bytes at a time before LibXL writes the cell. Writing a 96-cell XLSX row of 357-byte inventory notes with `ExcelSheet::writeRow()` and `AS_TEXT` took 612.00 µs before and 545.24 µs after per call on Linux x86-64 (PHP 8.4.28, LibXL 5.3.0). Returned values are unchanged.
 - On UTF-8 books, `ExcelSheet::writeRow()` and `writeCol()` reuse preflight validation when cells share the same PHP string within one call. Writing 192 repeated localized inventory notes took 954.80 instead of 1,094.83 µs per row and 944.16 instead of 1,091.29 µs per column on PHP 8.4.28, LibXL 5.3.0, AMD EPYC 9V74 Linux x86-64. Cell values and error behavior are unchanged.
 - When an `AS_DATE` value in `ExcelSheet::writeRow()` or `writeCol()` has the same whole-second timestamp as the last date packed in that call, reuse the serial during validation and writing. On AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28, LibXL 5.3.0), writing 192 grouped shipment dates took 45.29 instead of 148.75 µs per row and 48.53 instead of 156.19 µs per column. Cell values are unchanged.
