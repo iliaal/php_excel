@@ -6285,6 +6285,37 @@ static bool php_excel_formula_is_blank(const char *s, size_t len)
 	return true;
 }
 
+typedef struct {
+	zend_string *strings[2];
+	zend_uchar types[2];
+	zend_long longs[2];
+	double doubles[2];
+} php_excel_numeric_string_cache;
+
+/* Input strings stay owned by the bulk argument for this callback-free pass. */
+static zend_uchar php_excel_parse_write_numeric_string(zend_string *str, zend_long *lval, double *dval,
+		php_excel_numeric_string_cache *cache)
+{
+	if (!cache) return is_numeric_string(ZSTR_VAL(str), ZSTR_LEN(str), lval, dval, 0);
+	for (unsigned i = 0; i < 2; i++) {
+		if (cache->strings[i] == str) {
+			*lval = cache->longs[i];
+			*dval = cache->doubles[i];
+			return cache->types[i];
+		}
+	}
+	zend_uchar type = is_numeric_string(ZSTR_VAL(str), ZSTR_LEN(str), lval, dval, 0);
+	cache->strings[1] = cache->strings[0];
+	cache->types[1] = cache->types[0];
+	cache->longs[1] = cache->longs[0];
+	cache->doubles[1] = cache->doubles[0];
+	cache->strings[0] = str;
+	cache->types[0] = type;
+	cache->longs[0] = type == IS_LONG ? *lval : 0;
+	cache->doubles[0] = type == IS_DOUBLE ? *dval : 0;
+	return type;
+}
+
 /* Commit-loop entry point shares this implementation with prevalidated = true:
  * the writeRow/writeCol pre-scan already proved
  * php_excel_cell_value_rejection() returns NULL for the same (value, dtype)
@@ -6292,7 +6323,7 @@ static bool php_excel_formula_is_blank(const char *s, size_t len)
  * shortcut: callers must pre-scan with no userland in between (plain-array
  * traversal runs no user code), and libxl-side failures still
  * return 0 through the same paths. */
-static bool php_excel_write_cell_impl(SheetHandle sheet, excel_book_object *book_obj, int row, int col, zval *data, FormatHandle format, zend_long dtype, bool prevalidated, php_excel_write_date_cache *date_cache)
+static bool php_excel_write_cell_impl(SheetHandle sheet, excel_book_object *book_obj, int row, int col, zval *data, FormatHandle format, zend_long dtype, bool prevalidated, php_excel_write_date_cache *date_cache, php_excel_numeric_string_cache *numeric_cache)
 {
 	zend_string *data_zs;
 	BookHandle book = book_obj->book;
@@ -6386,7 +6417,7 @@ static bool php_excel_write_cell_impl(SheetHandle sheet, excel_book_object *book
 					zend_long lval;
 					double dval;
 
-					switch (is_numeric_string(Z_STRVAL_P(data), Z_STRLEN_P(data), &lval, &dval, 0)) {
+					switch (php_excel_parse_write_numeric_string(data_zs, &lval, &dval, numeric_cache)) {
 						case IS_LONG:
 							return xlSheetWriteNum(sheet, row, col, (double) lval, format);
 
@@ -6421,7 +6452,7 @@ static bool php_excel_write_cell_impl(SheetHandle sheet, excel_book_object *book
 
 bool php_excel_write_cell(SheetHandle sheet, excel_book_object *book_obj, int row, int col, zval *data, FormatHandle format, zend_long dtype)
 {
-	return php_excel_write_cell_impl(sheet, book_obj, row, col, data, format, dtype, false, NULL);
+	return php_excel_write_cell_impl(sheet, book_obj, row, col, data, format, dtype, false, NULL, NULL);
 }
 
 EXCEL_METHOD(Sheet, write)
@@ -6538,6 +6569,7 @@ EXCEL_METHOD(Sheet, writeRow)
 		/* No callbacks run between date validation and commit. Never keep
 		 * the packed timestamp after this call or across books/timezones. */
 		php_excel_write_date_cache date_cache = {0};
+		php_excel_numeric_string_cache numeric_cache = {0};
 		i = col;
 
 		{
@@ -6562,7 +6594,7 @@ EXCEL_METHOD(Sheet, writeRow)
 				RETURN_THROWS();
 			}
 			/* Pre-scan above proved every element committable; skip re-validation. */
-			if (!php_excel_write_cell_impl(sheet, book_obj, row, i++, element, (oformat ? format : 0), dtype, true, &date_cache)) {
+			if (!php_excel_write_cell_impl(sheet, book_obj, row, i++, element, (oformat ? format : 0), dtype, true, &date_cache, &numeric_cache)) {
 				php_error_docref(NULL, E_WARNING, "Failed to write cell in row " ZEND_LONG_FMT ", column " ZEND_LONG_FMT " with error '%s'", row, i-1, xlBookErrorMessage(book));
 				RETURN_FALSE;
 			}
@@ -6629,6 +6661,7 @@ EXCEL_METHOD(Sheet, writeCol)
 
 		/* Reuse packed timestamps between validation and commit. */
 		php_excel_write_date_cache date_cache = {0};
+		php_excel_numeric_string_cache numeric_cache = {0};
 		i = row;
 
 		{
@@ -6653,7 +6686,7 @@ EXCEL_METHOD(Sheet, writeCol)
 				RETURN_THROWS();
 			}
 			/* Pre-scan above proved every element committable; skip re-validation. */
-			if (!php_excel_write_cell_impl(sheet, book_obj, i++, col, element, oformat ? format : 0, dtype, true, &date_cache)) {
+			if (!php_excel_write_cell_impl(sheet, book_obj, i++, col, element, oformat ? format : 0, dtype, true, &date_cache, &numeric_cache)) {
 				php_error_docref(NULL, E_WARNING, "Failed to write cell in row " ZEND_LONG_FMT ", column " ZEND_LONG_FMT " with error '%s'", i-1, col, xlBookErrorMessage(book));
 				RETURN_FALSE;
 			}
