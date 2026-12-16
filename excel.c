@@ -20,6 +20,7 @@
 
 #include "libxl.h"
 #include <errno.h>
+#include <float.h>
 #include <limits.h>
 #include <stdlib.h>
 
@@ -6262,9 +6263,16 @@ try_again:
 				}
 			}
 			if (dtype == PHP_EXCEL_NUMERIC_STRING) {
+				const char *text = Z_STRVAL_P(data);
+				size_t len = Z_STRLEN_P(data);
 				zend_long lval;
 				double dval;
-				if (is_numeric_string(Z_STRVAL_P(data), Z_STRLEN_P(data), &lval, &dval, 0) == IS_DOUBLE
+
+				/* Without an exponent, at most DBL_MAX_10_EXP decimal
+				 * digits cannot overflow a double. Parsing still happens
+				 * when the value is actually written. */
+				if ((len > DBL_MAX_10_EXP || memchr(text, 'e', len) || memchr(text, 'E', len))
+					&& is_numeric_string(text, len, &lval, &dval, 0) == IS_DOUBLE
 				    && !zend_finite(dval)) {
 					return "numeric string does not represent a finite number";
 				}
@@ -6310,7 +6318,7 @@ static zend_uchar php_excel_parse_write_numeric_string(zend_string *str, zend_lo
 {
 	if (!cache) return is_numeric_string(ZSTR_VAL(str), ZSTR_LEN(str), lval, dval, 0);
 	for (unsigned i = 0; i < 2; i++) {
-		if (cache->strings[i] == str) {
+		if (cache->strings[i] && zend_string_equals(cache->strings[i], str)) {
 			*lval = cache->longs[i];
 			*dval = cache->doubles[i];
 			return cache->types[i];
