@@ -7372,7 +7372,9 @@ EXCEL_METHOD(Sheet, rowColToAddr)
 	zval *object = ZEND_THIS;
 	bool row_relative = 1, col_relative = 1;
 	zend_long row, col;
-	const char *cel_ref;
+	/* XFD1048576 plus two optional absolute markers. */
+	char address[12];
+	char *p = address + sizeof(address);
 
 	if (zend_parse_parameters(ZEND_NUM_ARGS(), "ll|bb", &row, &col, &row_relative, &col_relative) == FAILURE) {
 		RETURN_FALSE;
@@ -7381,11 +7383,21 @@ EXCEL_METHOD(Sheet, rowColToAddr)
 	EXCEL_VALIDATE_ROW_COL(row, col, object);
 	SHEET_FROM_OBJECT(sheet, object);
 
-	cel_ref = xlSheetRowColToAddr(sheet, row, col, row_relative, col_relative);
-	if (!cel_ref) {
-		RETURN_FALSE;
+	(void) sheet;
+	for (row++; row > 0; row /= 10) {
+		*--p = '0' + row % 10;
 	}
-	RETURN_STRING(cel_ref);
+	if (!row_relative) {
+		*--p = '$';
+	}
+	do {
+		*--p = 'A' + col % 26;
+		col = col / 26 - 1;
+	} while (col >= 0);
+	if (!col_relative) {
+		*--p = '$';
+	}
+	RETURN_STRINGL(p, address + sizeof(address) - p);
 }
 /* }}} */
 
