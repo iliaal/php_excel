@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `ExcelSheet::rowColToAddr()` formats A1 references directly, preserving XLS/XLSX
+  limits and relative markers. Building formulas for 240 XLSX invoice rows took
+  65.02 µs instead of 171.47 µs (Linux x86-64, PHP 8.4.28, LibXL 5.3.0).
 - When a date serial matches one of the last three cache misses in the same bulk read, the reader reuses that conversion. For a 48-row XLSX work-order sheet with three interleaved date columns, `ExcelSheet::readRange()` took 92.19 µs instead of 216.98 µs on Linux x86-64 (AMD EPYC 9V74, PHP 8.4.28, LibXL 5.3.0). Returned values are unchanged.
 - Bulk sheet readers now reuse either of the two most recently converted date serials within a single read. For a 48-row XLSX work-order sheet with two alternating date columns, `ExcelSheet::readRange()` took 89.48 µs instead of 177.38 µs per call on Linux x86-64 (PHP 8.4.28, LibXL 5.3.0). Returned values are unchanged.
 - `ExcelSheet::readRange()`, `readRow()`, `readCol()`, `readSparseRow()`, and `readSparseCol()` reuse the last date conversion when the next date cell has the same Excel serial within that read. For a 48-row inventory sheet with dates grouped across rows, `readRange()` took 122.63 µs before and 78.02 µs after per call on Linux x86-64 (PHP 8.4.28, LibXL 5.3.0). Returned values are unchanged.
