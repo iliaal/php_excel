@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `AS_NUMERIC_STRING` bulk writes skip a redundant preflight conversion when
+  short exponent-free text cannot overflow, and reuse parses for byte-identical
+  CSV fields. Writing 240 repeated XLSX decimal prices took 62.70 µs instead of
+  77.93 µs per row (AMD EPYC 9V74 Linux x86-64, PHP 8.4.28, LibXL 5.3.0).
+  Values and overflow rejection are unchanged.
 - `ExcelSheet::rowColToAddr()` formats A1 references directly, preserving XLS/XLSX
   limits and relative markers. Building formulas for 240 XLSX invoice rows took
   65.02 µs instead of 171.47 µs (Linux x86-64, PHP 8.4.28, LibXL 5.3.0).
