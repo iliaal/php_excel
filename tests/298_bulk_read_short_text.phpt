@@ -69,10 +69,15 @@ $unique = shipmentPeak(null);
 $repeated = shipmentPeak(['READY', 'ONHOLD']);
 $many = shipmentPeak(['PENDING', 'ALLOCATED', 'PICKING', 'PACKED', 'DISPATCHED',
     'IN TRANSIT', 'DELIVERED', 'ON HOLD', 'CANCELLED', 'RETURNED']);
+// Distinct original buckets must not merge when the cache grows.
+$eventPair = shipmentPeak(['ATTEMPTED_DELIVERY', 'LABEL_PRINTED']);
 if (function_exists('memory_reset_peak_usage') && PHP_INT_SIZE === 8 && !PHP_DEBUG
     && getenv('USE_ZEND_ALLOC') !== '0') {
     if ($repeated * 4 >= $unique * 3) {
         throw new RuntimeException('alternating short text did not save at least 25% peak memory');
+    }
+    if ($eventPair * 4 >= $unique * 3) {
+        throw new RuntimeException('alternating delivery events did not retain their memory savings');
     }
     if ($many * 10 >= $unique * 7) {
         throw new RuntimeException('ten recurring statuses did not save at least 30% peak memory');
