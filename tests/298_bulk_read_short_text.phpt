@@ -5,7 +5,7 @@ excel
 --FILE--
 <?php
 $short = 'READY';
-$collision = 'RUDDY'; // Same first byte, last byte and length as READY.
+$collision = 'ROADY'; // Same first, middle and last bytes and length as READY.
 $long = str_repeat('Shipment prepared. ', 3);
 $formula = '10+20';
 $values = [$short, $short, $collision, $short, 'YES', 'HOLD', $long,
@@ -40,12 +40,14 @@ foreach ([false, true] as $xlsx) {
     echo $xlsx ? "XLSX OK\n" : "XLS OK\n";
 }
 
-function shipmentPeak(bool $unique): int {
+function shipmentPeak(?array $statuses): int {
     $book = new ExcelBook(null, null, true);
     $sheet = $book->addSheet('Shipments');
     $expected = [];
-    for ($r = 1; $r <= 192; ++$r) {
-        $value = $unique ? sprintf('S%04d', $r) : ($r % 2 ? 'READY' : 'ONHOLD');
+    for ($r = 1; $r <= 240; ++$r) {
+        $value = $statuses === null
+            ? sprintf('ORDER-%08d', $r)
+            : $statuses[($r - 1) % count($statuses)];
         if (!$sheet->write($r, 1, $value, null, ExcelFormat::AS_TEXT)) {
             throw new RuntimeException("write failed at row $r");
         }
@@ -55,7 +57,7 @@ function shipmentPeak(bool $unique): int {
         memory_reset_peak_usage();
     }
     $start = memory_get_usage();
-    $actual = $sheet->readCol(1, 1, 192, false);
+    $actual = $sheet->readCol(1, 1, 240, false);
     $peak = memory_get_peak_usage() - $start;
     if ($actual !== $expected) {
         throw new RuntimeException('wrong shipment statuses');
@@ -63,11 +65,18 @@ function shipmentPeak(bool $unique): int {
     return $peak;
 }
 
-$unique = shipmentPeak(true);
-$repeated = shipmentPeak(false);
+$unique = shipmentPeak(null);
+$repeated = shipmentPeak(['READY', 'ONHOLD']);
+$many = shipmentPeak(['PENDING', 'ALLOCATED', 'PICKING', 'PACKED', 'DISPATCHED',
+    'IN TRANSIT', 'DELIVERED', 'ON HOLD', 'CANCELLED', 'RETURNED']);
 if (function_exists('memory_reset_peak_usage') && PHP_INT_SIZE === 8 && !PHP_DEBUG
-    && getenv('USE_ZEND_ALLOC') !== '0' && $repeated * 4 >= $unique * 3) {
-    throw new RuntimeException('alternating short text did not save at least 25% peak memory');
+    && getenv('USE_ZEND_ALLOC') !== '0') {
+    if ($repeated * 4 >= $unique * 3) {
+        throw new RuntimeException('alternating short text did not save at least 25% peak memory');
+    }
+    if ($many * 10 >= $unique * 7) {
+        throw new RuntimeException('ten recurring statuses did not save at least 30% peak memory');
+    }
 }
 echo "shipment statuses OK\n";
 ?>

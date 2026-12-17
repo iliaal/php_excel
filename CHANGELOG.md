@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Bulk sheet reads use 32 slots for 4–31-byte cell text and formula source
+  within each read. The slot uses length and the first, middle and last bytes;
+  a hit still requires every byte to match. Reading 240 XLSX shipment statuses
+  with ten recurring values through `readCol()` used 8,616 instead of 15,240
+  bytes of incremental peak PHP memory (AMD EPYC 9V74 Linux x86-64,
+  PHP 8.4.28, LibXL 5.3.0). Values are unchanged; elapsed time showed no
+  clear difference.
 - `AS_NUMERIC_STRING` bulk writes skip a redundant preflight conversion when
   short exponent-free text cannot overflow, and reuse parses for byte-identical
   CSV fields. Writing 240 repeated XLSX decimal prices took 62.70 µs instead of
