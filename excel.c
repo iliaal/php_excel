@@ -5561,9 +5561,7 @@ static int php_excel_read_cell_with_type(int cell_type, int row, int col, zval *
 			return 1;
 
 		case CELLTYPE_NUMBER:
-#ifdef CELLTYPE_STRICTDATE
 		case CELLTYPE_STRICTDATE:
-#endif
 		{
 			double d = xlSheetReadNum(sheet, row, col, format);
 			if (xlSheetIsDate(sheet, row, col)) {
@@ -6780,11 +6778,7 @@ EXCEL_METHOD(Sheet, isDate)
 
 	{
 		int ctype = xlSheetCellType(sheet, r, c);
-		if (ctype != CELLTYPE_NUMBER
-#ifdef CELLTYPE_STRICTDATE
-		    && ctype != CELLTYPE_STRICTDATE
-#endif
-		) {
+		if (ctype != CELLTYPE_NUMBER && ctype != CELLTYPE_STRICTDATE) {
 			RETURN_FALSE;
 		}
 	}
