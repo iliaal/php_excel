@@ -45,9 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On UTF-8 books, `ExcelSheet::writeRow()` and `writeCol()` reuse preflight validation when cells share the same PHP string within one call. Writing 192 repeated localized inventory notes took 954.80 instead of 1,094.83 µs per row and 944.16 instead of 1,091.29 µs per column on PHP 8.4.28, LibXL 5.3.0, AMD EPYC 9V74 Linux x86-64. Cell values and error behavior are unchanged.
 - When an `AS_DATE` value in `ExcelSheet::writeRow()` or `writeCol()` has the same whole-second timestamp as the last date packed in that call, reuse the serial during validation and writing. On AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28, LibXL 5.3.0), writing 192 grouped shipment dates took 45.29 instead of 148.75 µs per row and 48.53 instead of 156.19 µs per column. Cell values are unchanged.
 - During `AS_NUMERIC_STRING` bulk writes, `ExcelSheet::writeRow()` and
-  `writeCol()` reuse numeric parsing for the last two distinct PHP string
-  pointers in that commit loop. Writing 120 alternating XLSX prices took
-  29.92 µs instead of 41.88 µs on Linux x86-64 (PHP 8.4.28, LibXL 5.3.0).
+  `writeCol()` reuse parses for the two most recently parsed byte strings
+  in that commit loop. A cache hit does not change eviction order. The original
+  two-entry cache cut the time to write 120 alternating XLSX prices from
+  41.88 µs to 29.92 µs on Linux x86-64 (PHP 8.4.28, LibXL 5.3.0).
   Stored values and diagnostics are unchanged.
 - In a single `AS_DATE` bulk write, `ExcelSheet::writeRow()` and
   `writeCol()` reuse either of the last two successfully packed whole-second
