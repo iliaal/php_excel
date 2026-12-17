@@ -184,6 +184,8 @@ class ExcelSheet
 	*   in [0, 1) return integer seconds since midnight instead. Number formatting
 	*   affects date detection. Calendar serials do not carry a timezone;
 	*   changing PHP's default timezone can change the timestamp read back.
+	* - Strict XLSX ISO 8601 date cells also return integer Unix timestamps,
+	*   even without an Excel date number format.
 	* - Strings return string and booleans return bool.
 	* - CELLTYPE_EMPTY returns ''; CELLTYPE_BLANK returns null.
 	* - Error cells return an integer ExcelSheet::ERRORTYPE_* code, not '#DIV/0!'
@@ -359,7 +361,8 @@ class ExcelSheet
 	}
 
 	/**
-	* Determine if a cell contains a date
+	* Determine if a cell contains a numeric Excel date or a Strict XLSX
+	* ISO 8601 date cell.
 	*
 	* @param int $row 0-based row number
 	* @param int $column 0-based column number

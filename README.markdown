@@ -107,7 +107,9 @@ A calendar date stored by `ExcelFormat::AS_DATE` is an Excel serial without
 a timezone. php_excel uses PHP's current default timezone to convert a Unix
 timestamp into local date and time fields when writing, and to interpret
 those fields when LibXL recognizes a cell as a date. This also applies to
-`ExcelBook::packDate()` and `ExcelBook::unpackDate()`.
+`ExcelBook::packDate()` and `ExcelBook::unpackDate()`. Strict XLSX cells
+containing ISO 8601 dates also return timestamps without needing a date
+number format.
 
 Reading in a different timezone can return a different timestamp. Even in
 the same timezone, two instants during the repeated hour at the end of
