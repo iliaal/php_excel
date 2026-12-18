@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   AMD EPYC 9V74 Linux x86-64). XLS still reads the live sheet names.
 - Two-argument `ExcelSheet::read()` calls skip format lookups for empty cells and error values when returning the cell value. A 480-cell read took 87.51 µs instead of 120.86 µs on a sparse sheet and 118.73 µs instead of 146.02 µs on a half-populated sheet (LibXL 5.3.0). Returned values and reads that request a format are unchanged.
 - `ExcelBook::packDate()` and `AS_DATE` sheet writes read fixed-width PHP date fields without a formatted scan. Writing a 16-cell XLSX row of shipment timestamps with `ExcelSheet::writeRow()` took 14.10 µs instead of 22.28 µs per call on Linux x86-64 (AMD EPYC 9V74, PHP 8.4.28, LibXL 5.3.0). Cell values and date boundaries are unchanged.
+- `AS_DATE` bulk writes reuse packed serials for timestamps matching any of the
+  last three successful cache misses within the same row or column write.
+  Writing 240 XLSX shift assignments with three alternating timestamps took
+  67.03 µs instead of 221.34 µs using `writeCol()` (AMD EPYC 9V74 Linux x86-64,
+  PHP 8.4.28, LibXL 5.3.0). Stored values and date rejection are unchanged.
 - Bulk sheet readers skip unused format lookups when returning an empty cell or an error value. Returned values and single-cell format output are unchanged.
 - Bulk sheet readers retain the last two distinct text strings of at least 32
   bytes added to their per-read cache, up from one. Reading a 48-row XLSX
