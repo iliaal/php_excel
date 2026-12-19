@@ -6155,6 +6155,7 @@ typedef struct {
 typedef struct {
 	php_excel_write_date_entry recent;
 	php_excel_write_date_entry previous;
+	php_excel_write_date_entry oldest;
 } php_excel_write_date_cache;
 
 static zend_always_inline double php_excel_pack_write_timestamp(
@@ -6167,10 +6168,14 @@ static zend_always_inline double php_excel_pack_write_timestamp(
 		if (cache->previous.timestamp == timestamp && cache->previous.serial >= 1) {
 			return cache->previous.serial;
 		}
+		if (cache->oldest.timestamp == timestamp && cache->oldest.serial >= 1) {
+			return cache->oldest.serial;
+		}
 	}
 	double serial = _php_excel_date_pack(book, timestamp);
 
 	if (cache && serial >= 1) {
+		cache->oldest = cache->previous;
 		cache->previous = cache->recent;
 		cache->recent.timestamp = timestamp;
 		cache->recent.serial = serial;
