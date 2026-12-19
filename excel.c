@@ -5471,7 +5471,7 @@ typedef struct {
 	zend_string *text;
 	zend_string *previous_text;
 	/* Short codes cannot evict repeated long notes. */
-	zend_string *short_text[8];
+	zend_string *short_text[32];
 	php_excel_read_date_entry recent;
 	php_excel_read_date_entry previous;
 	php_excel_read_date_entry oldest;
@@ -5501,8 +5501,11 @@ static zend_always_inline void php_excel_set_read_text(zval *val, const char *s,
 		}
 		ZVAL_STR_COPY(val, text);
 	} else if (len >= 4) {
-		/* Index by byte length and bookends, then verify every byte. */
-		size_t slot = ((unsigned char) s[0] ^ (unsigned char) s[len - 1] ^ len) & 7;
+		/* Keep the old eight buckets distinct. Use the middle byte to
+		 * split each bucket further, then verify every byte on a hit. */
+		unsigned char middle = (unsigned char) s[len / 2];
+		size_t hash = (unsigned char) s[0] ^ (unsigned char) s[len - 1] ^ len;
+		size_t slot = (hash ^ ((size_t) (middle ^ (middle >> 3)) << 3)) & 31;
 		zend_string *text = cache->short_text[slot];
 		if (text && ZSTR_LEN(text) == len && memcmp(ZSTR_VAL(text), s, len) == 0) {
 			ZVAL_STR_COPY(val, text);
