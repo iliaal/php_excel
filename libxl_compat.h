@@ -21,9 +21,11 @@
 #define PHP_EXCEL_LIBXL_COMPAT_H 1
 
 /* work-around for buggy/missing macros in libxl.h */
-#if LIBXL_VERSION >= 0x05010000
+#if LIBXL_VERSION >= 0x05010000 && LIBXL_VERSION < 0x05030100
 #undef xlSheetRemoveConditionalFormatting
 #define xlSheetRemoveConditionalFormatting xlSheetRemoveConditionalFormattingA
+#endif
+#if LIBXL_VERSION >= 0x05010000
 #undef xlSheetConditionalFormattingSize
 #define xlSheetConditionalFormattingSize xlSheetConditionalFormattingSizeA
 #endif
