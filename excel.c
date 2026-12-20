@@ -4539,6 +4539,8 @@ EXCEL_METHOD(Book, loadInfo)
 EXCEL_METHOD(Book, getSheetName)
 {
 	BookHandle book;
+	excel_book_object *book_obj;
+	SheetHandle sheet = NULL;
 	zval *object = ZEND_THIS;
 	zend_long index;
 	const char *data;
@@ -4551,7 +4553,17 @@ EXCEL_METHOD(Book, getSheetName)
 
 	BOOK_FROM_OBJECT_INFO_OK(book, object);
 
-	PHP_EXCEL_READ_TEXT(data, php_excel_resolve_book_obj(object), xlBookGetSheetName(book, index));
+	book_obj = Z_EXCEL_BOOK_OBJ_P(object);
+	/* XLS book metadata can keep the old name after a sheet rename.
+	 * Info-only books do not expose live sheet objects. */
+	if (!book_obj->is_xlsx && !book_obj->info_only && index >= 0 && index < xlBookSheetCount(book)) {
+		sheet = xlBookGetSheet(book, index);
+	}
+	if (sheet) {
+		PHP_EXCEL_READ_TEXT(data, book_obj, xlSheetName(sheet));
+	} else {
+		PHP_EXCEL_READ_TEXT(data, book_obj, xlBookGetSheetName(book, index));
+	}
 	if (!data) {
 		RETURN_FALSE;
 	}
