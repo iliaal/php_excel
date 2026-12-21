@@ -3,7 +3,21 @@ Sheet::dataValidationSize counts a validation before and after an xlsx round tri
 --EXTENSIONS--
 excel
 --SKIPIF--
-<?php if (hexdec((new ExcelBook())->getLibXlVersion()) < 0x05030100) print "skip libxl < 5.3.1"; ?>
+<?php
+if (!method_exists(ExcelSheet::class, 'dataValidationSize')) {
+    die('skip data validation reader is not built');
+}
+// The count fix is in the loaded library, not the headers used to build excel.
+ob_start();
+phpinfo(INFO_MODULES);
+$info = ob_get_clean();
+if (!preg_match('/^LibXL Runtime Version => ([0-9a-f]+)\h*\r?$/mi', $info, $match)) {
+    die('skip unable to determine LibXL runtime version');
+}
+if (hexdec($match[1]) < 0x05030100) {
+    die('skip LibXL runtime < 5.3.1');
+}
+?>
 --FILE--
 <?php
 $book = new ExcelBook(null, null, true);
