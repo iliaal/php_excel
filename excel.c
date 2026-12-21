@@ -5525,6 +5525,9 @@ static zend_always_inline void php_excel_set_read_text(zval *val, const char *s,
 			ZVAL_STRINGL(val, s, len);
 			cache->short_text[slot] = Z_STR_P(val);
 		}
+	} else if (len < 2) {
+		/* Zend already shares empty and single-byte strings. */
+		ZVAL_STRINGL_FAST(val, s, len);
 	} else {
 		ZVAL_STRINGL(val, s, len);
 	}

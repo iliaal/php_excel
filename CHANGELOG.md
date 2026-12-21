@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Bulk sheet reads reuse PHP's shared strings for empty and single-byte cell
+  text and formula source. Reading 240 XLSX shipment flags with `readCol()`
+  used 8,248 instead of 15,928 bytes of incremental peak PHP memory (Intel
+  Xeon Platinum 8573C Linux x86-64, PHP 8.4.28, LibXL 5.3.0). Values were
+  identical; elapsed time showed no clear difference.
 - Bulk sheet reads use 32 slots for 4–31-byte cell text and formula source
   within each read. The middle byte splits the existing buckets without
   merging them; a hit still requires every byte to match. Reading 240 XLSX
