@@ -7,8 +7,9 @@ excel
 $short = 'READY';
 $collision = 'ROADY'; // Same first, middle and last bytes and length as READY.
 $long = str_repeat('Shipment prepared. ', 3);
-$formula = '10+20';
-$values = [$short, $short, $collision, $short, 'Y', 'N', 'Y', 'OK', 'YES', 'HOLD', $long,
+$formula = '1+2';
+// TX and OK collide in the short-code cache.
+$values = [$short, $short, $collision, $short, 'Y', 'N', 'Y', 'TX', 'OK', 'TX', 'SEA', 'SEA', $long,
     str_repeat('a', 31), str_repeat('b', 32), $formula, $formula];
 $n = count($values);
 foreach ([false, true] as $xlsx) {
@@ -72,7 +73,13 @@ $many = shipmentPeak(['PENDING', 'ALLOCATED', 'PICKING', 'PACKED', 'DISPATCHED',
 // Distinct original buckets must not merge when the cache grows.
 $eventPair = shipmentPeak(['ATTEMPTED_DELIVERY', 'LABEL_PRINTED']);
 $flags = shipmentPeak(['Y', 'N', 'H']);
-$twoByteFlags = shipmentPeak(['OK', 'NO', 'QA']);
+$distinctCodes = [];
+for ($i = 0; $i < 240; ++$i) {
+    $distinctCodes[] = str_pad(base_convert((string) $i, 10, 36), 2, '0', STR_PAD_LEFT);
+}
+$uniqueCodes = shipmentPeak($distinctCodes);
+$stateCodes = shipmentPeak(['CA', 'NY', 'TX', 'WA']);
+$airportCodes = shipmentPeak(['SEA', 'ATL', 'LAX', 'DFW']);
 if (function_exists('memory_reset_peak_usage') && PHP_INT_SIZE === 8 && !PHP_DEBUG
     && getenv('USE_ZEND_ALLOC') !== '0') {
     if ($repeated * 4 >= $unique * 3) {
@@ -81,8 +88,11 @@ if (function_exists('memory_reset_peak_usage') && PHP_INT_SIZE === 8 && !PHP_DEB
     if ($eventPair * 4 >= $unique * 3) {
         throw new RuntimeException('alternating delivery events did not retain their memory savings');
     }
-    if ($flags * 4 >= $twoByteFlags * 3) {
+    if ($flags * 4 >= $uniqueCodes * 3) {
         throw new RuntimeException('single-byte flags did not save at least 25% peak memory');
+    }
+    if ($stateCodes * 4 >= $uniqueCodes * 3 || $airportCodes * 4 >= $uniqueCodes * 3) {
+        throw new RuntimeException('repeated two- and three-byte codes did not save peak memory');
     }
     if ($many * 10 >= $unique * 7) {
         throw new RuntimeException('ten recurring statuses did not save at least 30% peak memory');

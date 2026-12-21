@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Bulk sheet readers cache repeated 2–3-byte cell text and formula source
+  within a single read. Reading 240 recurring XLSX shipment state codes with
+  `readCol()` used 8,376 instead of 15,928 bytes of incremental peak PHP memory
+  (Intel Xeon Platinum 8573C Linux x86-64, PHP 8.4.28, LibXL 5.3.1). A mixed
+  80-row `readRange()` used 20,152 instead of 25,016 bytes. Values were
+  unchanged; elapsed time showed no clear difference.
 - Bulk sheet reads reuse PHP's shared strings for empty and single-byte cell
   text and formula source. Reading 240 XLSX shipment flags with `readCol()`
   used 8,248 instead of 15,928 bytes of incremental peak PHP memory (Intel
