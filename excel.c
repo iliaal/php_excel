@@ -5518,7 +5518,7 @@ static zend_always_inline void php_excel_set_read_text(zval *val, const char *s,
 			}
 		}
 		ZVAL_STR_COPY(val, text);
-	} else if (len >= 4) {
+	} else if (len >= 2) {
 		/* Keep the old eight buckets distinct. Use the middle byte to
 		 * split each bucket further, then verify every byte on a hit. */
 		unsigned char middle = (unsigned char) s[len / 2];
@@ -5531,11 +5531,9 @@ static zend_always_inline void php_excel_set_read_text(zval *val, const char *s,
 			ZVAL_STRINGL(val, s, len);
 			cache->short_text[slot] = Z_STR_P(val);
 		}
-	} else if (len < 2) {
+	} else {
 		/* Zend already shares empty and single-byte strings. */
 		ZVAL_STRINGL_FAST(val, s, len);
-	} else {
-		ZVAL_STRINGL(val, s, len);
 	}
 }
 
