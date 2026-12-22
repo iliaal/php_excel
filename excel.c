@@ -5479,10 +5479,9 @@ typedef struct {
 
 /* Keep the last three cache misses for interleaved date columns. */
 typedef struct {
-	/* Borrowed from earlier result cells: keep the last three long-text misses. */
-	zend_string *text;
-	zend_string *previous_text;
-	zend_string *oldest_text;
+	/* Borrowed from earlier result cells: keep the last eight long-text misses. */
+	zend_string *long_text[8];
+	unsigned int long_text_next;
 	/* Short codes cannot evict repeated long notes. */
 	zend_string *short_text[32];
 	php_excel_read_date_entry recent;
@@ -5501,23 +5500,21 @@ static zend_always_inline void php_excel_set_read_text(zval *val, const char *s,
 
 	size_t len = strlen(s);
 	if (len >= 32) {
-		zend_string *text = cache->text;
-		if (!text || ZSTR_LEN(text) != len || memcmp(ZSTR_VAL(text), s, len) != 0) {
-			text = cache->previous_text;
-			if (!text || ZSTR_LEN(text) != len || ZSTR_VAL(text)[len - 1] != s[len - 1]
-				|| memcmp(ZSTR_VAL(text), s, len) != 0) {
-				text = cache->oldest_text;
-				if (!text || ZSTR_LEN(text) != len || ZSTR_VAL(text)[len - 1] != s[len - 1]
-						|| memcmp(ZSTR_VAL(text), s, len) != 0) {
-					ZVAL_STRINGL(val, s, len);
-					cache->oldest_text = cache->previous_text;
-					cache->previous_text = cache->text;
-					cache->text = Z_STR_P(val);
-					return;
-				}
+		/* Walk recent misses newest first; cache hits do not evict entries. */
+		for (unsigned int i = 0; i < 8; i++) {
+			zend_string *text = cache->long_text[(cache->long_text_next + 7 - i) & 7];
+			if (!text) {
+				break;
+			}
+			if (ZSTR_LEN(text) == len && ZSTR_VAL(text)[len - 1] == s[len - 1]
+					&& memcmp(ZSTR_VAL(text), s, len) == 0) {
+				ZVAL_STR_COPY(val, text);
+				return;
 			}
 		}
-		ZVAL_STR_COPY(val, text);
+		ZVAL_STRINGL(val, s, len);
+		cache->long_text[cache->long_text_next] = Z_STR_P(val);
+		cache->long_text_next = (cache->long_text_next + 1) & 7;
 	} else if (len >= 2) {
 		/* Keep the old eight buckets distinct. Use the middle byte to
 		 * split each bucket further, then verify every byte on a hit. */
