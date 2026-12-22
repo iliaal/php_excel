@@ -5479,9 +5479,10 @@ typedef struct {
 
 /* Keep the last three cache misses for interleaved date columns. */
 typedef struct {
-	/* Borrowed from earlier result cells: keep the last two long-text misses. */
+	/* Borrowed from earlier result cells: keep the last three long-text misses. */
 	zend_string *text;
 	zend_string *previous_text;
+	zend_string *oldest_text;
 	/* Short codes cannot evict repeated long notes. */
 	zend_string *short_text[32];
 	php_excel_read_date_entry recent;
@@ -5505,10 +5506,15 @@ static zend_always_inline void php_excel_set_read_text(zval *val, const char *s,
 			text = cache->previous_text;
 			if (!text || ZSTR_LEN(text) != len || ZSTR_VAL(text)[len - 1] != s[len - 1]
 				|| memcmp(ZSTR_VAL(text), s, len) != 0) {
-				ZVAL_STRINGL(val, s, len);
-				cache->previous_text = cache->text;
-				cache->text = Z_STR_P(val);
-				return;
+				text = cache->oldest_text;
+				if (!text || ZSTR_LEN(text) != len || ZSTR_VAL(text)[len - 1] != s[len - 1]
+						|| memcmp(ZSTR_VAL(text), s, len) != 0) {
+					ZVAL_STRINGL(val, s, len);
+					cache->oldest_text = cache->previous_text;
+					cache->previous_text = cache->text;
+					cache->text = Z_STR_P(val);
+					return;
+				}
 			}
 		}
 		ZVAL_STR_COPY(val, text);
