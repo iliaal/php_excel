@@ -6179,32 +6179,32 @@ typedef struct {
 } php_excel_write_date_entry;
 
 typedef struct {
-	php_excel_write_date_entry recent;
-	php_excel_write_date_entry previous;
-	php_excel_write_date_entry oldest;
+	php_excel_write_date_entry entries[8];
+	unsigned int count;
+	unsigned int next;
 } php_excel_write_date_cache;
 
 static zend_always_inline double php_excel_pack_write_timestamp(
 		BookHandle book, zend_long timestamp, php_excel_write_date_cache *cache)
 {
 	if (cache) {
-		if (cache->recent.timestamp == timestamp && cache->recent.serial >= 1) {
-			return cache->recent.serial;
-		}
-		if (cache->previous.timestamp == timestamp && cache->previous.serial >= 1) {
-			return cache->previous.serial;
-		}
-		if (cache->oldest.timestamp == timestamp && cache->oldest.serial >= 1) {
-			return cache->oldest.serial;
+		/* Search the last eight successful misses, newest first. */
+		for (unsigned int i = 0; i < cache->count; i++) {
+			php_excel_write_date_entry *entry = &cache->entries[(cache->next + 7 - i) & 7];
+			if (entry->timestamp == timestamp) {
+				return entry->serial;
+			}
 		}
 	}
 	double serial = _php_excel_date_pack(book, timestamp);
 
 	if (cache && serial >= 1) {
-		cache->oldest = cache->previous;
-		cache->previous = cache->recent;
-		cache->recent.timestamp = timestamp;
-		cache->recent.serial = serial;
+		cache->entries[cache->next].timestamp = timestamp;
+		cache->entries[cache->next].serial = serial;
+		cache->next = (cache->next + 1) & 7;
+		if (cache->count < 8) {
+			cache->count++;
+		}
 	}
 	return serial;
 }

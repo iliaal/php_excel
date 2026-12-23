@@ -51,11 +51,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   AMD EPYC 9V74 Linux x86-64). XLS still reads the live sheet names.
 - Two-argument `ExcelSheet::read()` calls skip format lookups for empty cells and error values when returning the cell value. A 480-cell read took 87.51 µs instead of 120.86 µs on a sparse sheet and 118.73 µs instead of 146.02 µs on a half-populated sheet (LibXL 5.3.0). Returned values and reads that request a format are unchanged.
 - `ExcelBook::packDate()` and `AS_DATE` sheet writes read fixed-width PHP date fields without a formatted scan. Writing a 16-cell XLSX row of shipment timestamps with `ExcelSheet::writeRow()` took 14.10 µs instead of 22.28 µs per call on Linux x86-64 (AMD EPYC 9V74, PHP 8.4.28, LibXL 5.3.0). Cell values and date boundaries are unchanged.
-- `AS_DATE` bulk writes reuse packed serials for timestamps matching any of the
-  last three successful cache misses within the same row or column write.
-  Writing 240 XLSX shift assignments with three alternating timestamps took
-  67.03 µs instead of 221.34 µs using `writeCol()` (AMD EPYC 9V74 Linux x86-64,
-  PHP 8.4.28, LibXL 5.3.0). Stored values and date rejection are unchanged.
+- `AS_DATE` writes through `writeRow()` and `writeCol()` reuse packed serials
+  for whole-second timestamps matching one of the last eight successful cache
+  misses during preflight and commit of the same call. Writing 144 shift
+  assignments cycling through eight timestamps with `writeCol()` took
+  94.19 → 22.63 µs in XLS and 119.71 → 36.46 µs in XLSX (AMD EPYC 9V74
+  Linux x86-64, PHP 8.4.28, LibXL 5.3.0). Stored serials and rejection are unchanged.
 - Bulk sheet readers skip unused format lookups when returning an empty cell or an error value. Returned values and single-cell format output are unchanged.
 - Bulk sheet readers reuse matching cell text and formula source of at least
   32 bytes from the last eight cache misses within the same read; hits do
@@ -84,12 +85,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   two-entry cache cut the time to write 120 alternating XLSX prices from
   41.88 µs to 29.92 µs on Linux x86-64 (PHP 8.4.28, LibXL 5.3.0).
   Stored values and diagnostics are unchanged.
-- In a single `AS_DATE` bulk write, `ExcelSheet::writeRow()` and
-  `writeCol()` reuse either of the last two successfully packed whole-second
-  timestamps during validation and writing. On AMD EPYC 9V74 Linux x86-64
-  (PHP 8.4.28, LibXL 5.3.0), writing 192 alternating shift dates took
-  39.98 instead of 144.96 µs per row and 43.69 instead of 151.54 µs per
-  column. Stored dates are unchanged.
 - On UTF-8 books, `ExcelSheet::writeRow()` and `writeCol()` reuse preflight
   validation for the two most recently added PHP string pointers in that call.
   Writing 192 alternating localized inventory notes took 587.02 instead of
