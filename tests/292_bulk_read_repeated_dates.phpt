@@ -15,7 +15,7 @@ foreach ([false, true] as $xlsx) {
         '2026-01-15 12:00:00', '2026-08-21 15:00:00', '2026-09-11 09:30:00',
         '2026-07-15 12:00:00', '2026-01-15 12:00:00', '2026-09-11 09:30:00',
     ];
-    // A, B, C, A hits the third slot; D then evicts A, so the next A misses.
+    // Interleaved A, B, C, A, D, A tests reuse across other serials.
     $timestamps = static fn() => array_map(
         static fn(string $entry) => $entry === 'SKU' ? $entry : strtotime($entry),
         $entries

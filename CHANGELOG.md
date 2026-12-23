@@ -34,9 +34,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ExcelSheet::rowColToAddr()` formats A1 references directly, preserving XLS/XLSX
   limits and relative markers. Building formulas for 240 XLSX invoice rows took
   65.02 µs instead of 171.47 µs (Linux x86-64, PHP 8.4.28, LibXL 5.3.0).
-- When a date serial matches one of the last three cache misses in the same bulk read, the reader reuses that conversion. For a 48-row XLSX work-order sheet with three interleaved date columns, `ExcelSheet::readRange()` took 92.19 µs instead of 216.98 µs on Linux x86-64 (AMD EPYC 9V74, PHP 8.4.28, LibXL 5.3.0). Returned values are unchanged.
-- Bulk sheet readers now reuse either of the two most recently converted date serials within a single read. For a 48-row XLSX work-order sheet with two alternating date columns, `ExcelSheet::readRange()` took 89.48 µs instead of 177.38 µs per call on Linux x86-64 (PHP 8.4.28, LibXL 5.3.0). Returned values are unchanged.
-- `ExcelSheet::readRange()`, `readRow()`, `readCol()`, `readSparseRow()`, and `readSparseCol()` reuse the last date conversion when the next date cell has the same Excel serial within that read. For a 48-row inventory sheet with dates grouped across rows, `readRange()` took 122.63 µs before and 78.02 µs after per call on Linux x86-64 (PHP 8.4.28, LibXL 5.3.0). Returned values are unchanged.
+- Bulk sheet date reads reuse a serial that matches one of the last eight
+  successful date conversion cache misses within the same read. Hits do not
+  change eviction order. Reading an 18-row, eight-column dispatch schedule
+  with eight recurring dates through `readRange()` took 15.89 µs instead of
+  110.38 µs for XLS, and 53.11 µs instead of 171.61 µs for XLSX (AMD EPYC
+  9V74 Linux x86-64, PHP 8.4.28, LibXL 5.3.0). Nine cyclic dates and unique
+  dates showed no clear gain. Earlier measurements during this change:
+  48-row XLSX work orders with three interleaved dates took 92.19 µs instead
+  of 216.98 µs, two alternating dates took 89.48 µs instead of 177.38 µs,
+  and grouped inventory dates took 78.02 µs instead of 122.63 µs on Linux
+  x86-64 (PHP 8.4.28, LibXL 5.3.0). Returned values are unchanged.
 - `ExcelBook::getSheetByName()` checks XLSX names before opening a sheet
   handle. On an unlicensed LibXL 5.3.0 build, mixed hits and misses in a loaded
   64-tab XLSX workbook took 1,360.07 → 23.44 µs per lookup (PHP 8.4.28,
@@ -49,28 +57,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   67.03 µs instead of 221.34 µs using `writeCol()` (AMD EPYC 9V74 Linux x86-64,
   PHP 8.4.28, LibXL 5.3.0). Stored values and date rejection are unchanged.
 - Bulk sheet readers skip unused format lookups when returning an empty cell or an error value. Returned values and single-cell format output are unchanged.
-- Bulk sheet readers reuse matching text and formula source of at least 32
-  bytes from the last eight cache misses within the same read. Reading 28
-  dispatch rows with six recurring note columns used 7,896 instead of
-  39,000 bytes of incremental peak PHP memory in both XLS and XLSX
-  (AMD EPYC 9V74 Linux x86-64, PHP 8.4.28, LibXL 5.3.0). Values and sparse
-  indices are unchanged; elapsed time showed no clear difference.
-- Bulk sheet reads reuse matching text and formula source of at least 32
-  bytes from the last three cache misses in the same read, rather than two.
-  Reading a 40-row XLSX dispatch sheet with three interleaved note columns
-  used 10,312 instead of 23,416 bytes of incremental peak PHP memory on
-  Linux x86-64 (AMD EPYC 9V74, PHP 8.4.28, LibXL 5.3.0). Values were
-  unchanged; no reliable elapsed-time improvement was observed.
-- Bulk sheet readers retain the last two distinct text strings of at least 32
-  bytes added to their per-read cache, up from one. Reading a 48-row XLSX
-  inventory with two interleaved note columns used 12,472 instead of 48,568
-  bytes of incremental peak PHP memory on AMD EPYC 9V74 Linux x86-64
-  (PHP 8.4.28, LibXL 5.3.0). Returned values are unchanged.
-- Bulk sheet readers also reuse repeated formula source strings of at least 32
-  bytes when reading formulas. Reading a 48-row XLSX dispatch sheet with
-  two recurring formulas via `ExcelSheet::readRange()` used 13,464 instead of
-  23,992 bytes of incremental peak PHP memory on AMD EPYC 9V74 Linux x86-64
-  (PHP 8.4.28, LibXL 5.3.0). Returned formulas and values are unchanged.
+- Bulk sheet readers reuse matching cell text and formula source of at least
+  32 bytes from the last eight cache misses within the same read; hits do
+  not change eviction order. Reading 28 dispatch rows with six recurring
+  note columns used 7,896 instead of 39,000 bytes of incremental peak PHP
+  memory in both XLS and XLSX (AMD EPYC 9V74 Linux x86-64, PHP 8.4.28,
+  LibXL 5.3.0). Earlier incremental peak PHP memory measurements during
+  these changes on the same system: 40-row XLSX dispatch reads with three
+  interleaved note columns used 10,312 instead of 23,416 bytes; 48-row XLSX
+  inventory reads with two note columns used 12,472 instead of 48,568 bytes;
+  a 48-row XLSX dispatch sheet with two recurring formulas read through
+  `readRange()` used 13,464 instead of 23,992 bytes. Returned values,
+  formulas and sparse indices are unchanged; elapsed time showed no clear
+  difference.
 - Bulk sheet reads reuse matching cell text and formula source from 4 to 31
   bytes within the same read, separately from the long-string cache. On AMD
   EPYC 9V74 Linux x86-64 (PHP 8.4.28, LibXL 5.3.0), reading 240 shipment

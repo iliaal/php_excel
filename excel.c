@@ -5472,22 +5472,47 @@ EXCEL_METHOD(Sheet, setCellFormat)
 /* Kept only within one bulk read: date conversion uses the current
  * default timezone and the workbook's date system. */
 typedef struct {
-	bool valid;
 	double serial;
 	zend_long timestamp;
 } php_excel_read_date_entry;
 
-/* Keep the last three cache misses for interleaved date columns. */
+/* Keep the last eight successful date conversion misses in each bulk read. */
 typedef struct {
 	/* Borrowed from earlier result cells: keep the last eight long-text misses. */
 	zend_string *long_text[8];
 	unsigned int long_text_next;
 	/* Short codes cannot evict repeated long notes. */
 	zend_string *short_text[32];
-	php_excel_read_date_entry recent;
-	php_excel_read_date_entry previous;
-	php_excel_read_date_entry oldest;
+	php_excel_read_date_entry dates[8];
+	unsigned int date_next;
+	unsigned int date_count;
 } php_excel_read_date_cache;
+
+static zend_always_inline bool php_excel_unpack_read_date(
+		BookHandle book, double serial, zend_long *timestamp, php_excel_read_date_cache *cache)
+{
+	if (cache) {
+		for (unsigned int i = 0; i < cache->date_count; i++) {
+			const php_excel_read_date_entry *entry = &cache->dates[(cache->date_next + 7 - i) & 7];
+			if (entry->serial == serial) {
+				*timestamp = entry->timestamp;
+				return true;
+			}
+		}
+	}
+	if (!_php_excel_date_unpack(book, serial, timestamp)) {
+		return false;
+	}
+	if (cache) {
+		cache->dates[cache->date_next].serial = serial;
+		cache->dates[cache->date_next].timestamp = *timestamp;
+		cache->date_next = (cache->date_next + 1) & 7;
+		if (cache->date_count < 8) {
+			cache->date_count++;
+		}
+	}
+	return true;
+}
 
 /* Cache returned text, not LibXL's conversion buffer. Bulk results own each
  * string until the whole read returns or stops on an error. */
@@ -5585,23 +5610,8 @@ static int php_excel_read_cell_with_type(int cell_type, int row, int col, zval *
 			double d = xlSheetReadNum(sheet, row, col, format);
 			if (xlSheetIsDate(sheet, row, col)) {
 				zend_long dt;
-				if (date_cache && date_cache->recent.valid && date_cache->recent.serial == d) {
-					dt = date_cache->recent.timestamp;
-				} else if (date_cache && date_cache->previous.valid && date_cache->previous.serial == d) {
-					dt = date_cache->previous.timestamp;
-				} else if (date_cache && date_cache->oldest.valid && date_cache->oldest.serial == d) {
-					dt = date_cache->oldest.timestamp;
-				} else {
-					if (!_php_excel_date_unpack(book, d, &dt)) {
-						return -1;
-					}
-					if (date_cache) {
-						date_cache->oldest = date_cache->previous;
-					date_cache->previous = date_cache->recent;
-						date_cache->recent.serial = d;
-						date_cache->recent.timestamp = dt;
-						date_cache->recent.valid = true;
-					}
+				if (!php_excel_unpack_read_date(book, d, &dt, date_cache)) {
+					return -1;
 				}
 				ZVAL_LONG(val, dt);
 				return 1;
