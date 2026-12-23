@@ -49,6 +49,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   67.03 µs instead of 221.34 µs using `writeCol()` (AMD EPYC 9V74 Linux x86-64,
   PHP 8.4.28, LibXL 5.3.0). Stored values and date rejection are unchanged.
 - Bulk sheet readers skip unused format lookups when returning an empty cell or an error value. Returned values and single-cell format output are unchanged.
+- Bulk sheet readers reuse matching text and formula source of at least 32
+  bytes from the last eight cache misses within the same read. Reading 28
+  dispatch rows with six recurring note columns used 7,896 instead of
+  39,000 bytes of incremental peak PHP memory in both XLS and XLSX
+  (AMD EPYC 9V74 Linux x86-64, PHP 8.4.28, LibXL 5.3.0). Values and sparse
+  indices are unchanged; elapsed time showed no clear difference.
 - Bulk sheet reads reuse matching text and formula source of at least 32
   bytes from the last three cache misses in the same read, rather than two.
   Reading a 40-row XLSX dispatch sheet with three interleaved note columns
