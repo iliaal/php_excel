@@ -5476,10 +5476,13 @@ typedef struct {
 	zend_long timestamp;
 } php_excel_read_date_entry;
 
+/* Power-of-two long-text miss ring, independent of the date cache. */
+#define PHP_EXCEL_LONG_TEXT_CACHE_SIZE 16
+
 /* Keep the last eight successful date conversion misses in each bulk read. */
 typedef struct {
-	/* Borrowed from earlier result cells: keep the last eight long-text misses. */
-	zend_string *long_text[8];
+	/* Borrowed from earlier result cells: keep the last sixteen long-text misses. */
+	zend_string *long_text[PHP_EXCEL_LONG_TEXT_CACHE_SIZE];
 	unsigned int long_text_next;
 	/* Short codes cannot evict repeated long notes. */
 	zend_string *short_text[32];
@@ -5526,8 +5529,8 @@ static zend_always_inline void php_excel_set_read_text(zval *val, const char *s,
 	size_t len = strlen(s);
 	if (len >= 32) {
 		/* Walk recent misses newest first; cache hits do not evict entries. */
-		for (unsigned int i = 0; i < 8; i++) {
-			zend_string *text = cache->long_text[(cache->long_text_next + 7 - i) & 7];
+		for (unsigned int i = 0; i < PHP_EXCEL_LONG_TEXT_CACHE_SIZE; i++) {
+			zend_string *text = cache->long_text[(cache->long_text_next + PHP_EXCEL_LONG_TEXT_CACHE_SIZE - 1 - i) & (PHP_EXCEL_LONG_TEXT_CACHE_SIZE - 1)];
 			if (!text) {
 				break;
 			}
@@ -5539,7 +5542,7 @@ static zend_always_inline void php_excel_set_read_text(zval *val, const char *s,
 		}
 		ZVAL_STRINGL(val, s, len);
 		cache->long_text[cache->long_text_next] = Z_STR_P(val);
-		cache->long_text_next = (cache->long_text_next + 1) & 7;
+		cache->long_text_next = (cache->long_text_next + 1) & (PHP_EXCEL_LONG_TEXT_CACHE_SIZE - 1);
 	} else if (len >= 2) {
 		/* Keep the old eight buckets distinct. Use the middle byte to
 		 * split each bucket further, then verify every byte on a hit. */
