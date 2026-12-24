@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- On `AS_NUMERIC_STRING` row and column writes, retain the two most recent
+  parse misses and index additional exact text up to 64 bytes in a bounded
+  16-slot cache shared by preflight and commit of that call. Writing 144 XLSX
+  calibration readings cycling four scientific-notation strings through
+  `writeCol()` took 43.70 instead of 79.64 µs; a 144-cell row cycling four
+  decimal prices through `writeRow()` took 36.40 instead of 57.90 µs (AMD
+  EPYC 9V74 Linux x86-64, PHP 8.4.28, LibXL 5.3.0). Mixed calibration records,
+  one- and two-value controls and ordinary integer/text writes overlapped.
+  Unique-value medians were 0.8–4.3% slower across the tested row/column and
+  workbook combinations. Values and overflow rejection are unchanged; text
+  longer than 64 bytes retains the recent-pair path.
 - Bulk sheet readers cache repeated 2–3-byte cell text and formula source
   within a single read. Reading 240 recurring XLSX shipment state codes with
   `readCol()` used 8,376 instead of 15,928 bytes of incremental peak PHP memory
@@ -88,8 +99,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When an `AS_DATE` value in `ExcelSheet::writeRow()` or `writeCol()` has the same whole-second timestamp as the last date packed in that call, reuse the serial during validation and writing. On AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28, LibXL 5.3.0), writing 192 grouped shipment dates took 45.29 instead of 148.75 µs per row and 48.53 instead of 156.19 µs per column. Cell values are unchanged.
 - During `AS_NUMERIC_STRING` bulk writes, `ExcelSheet::writeRow()` and
   `writeCol()` reuse parses for the two most recently parsed byte strings
-  in that commit loop. A cache hit does not change eviction order. The original
-  two-entry cache cut the time to write 120 alternating XLSX prices from
+  across preflight and commit. A cache hit does not change eviction order.
+  The original two-entry cache cut the time to write 120 alternating XLSX prices from
   41.88 µs to 29.92 µs on Linux x86-64 (PHP 8.4.28, LibXL 5.3.0).
   Stored values and diagnostics are unchanged.
 - On UTF-8 books, `ExcelSheet::writeRow()` and `writeCol()` reuse preflight
