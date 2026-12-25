@@ -6235,10 +6235,15 @@ static zend_always_inline int php_excel_dtype_matches_zval(zend_long dtype, zval
 }
 
 typedef struct {
-	zend_string *strings[2];
-	zend_uchar types[2];
-	zend_long longs[2];
-	double doubles[2];
+	zend_string *string;
+	zend_uchar type;
+	zend_long lval;
+	double dval;
+} php_excel_numeric_string_entry;
+
+typedef struct {
+	php_excel_numeric_string_entry recent[2];
+	php_excel_numeric_string_entry other[16];
 } php_excel_numeric_string_cache;
 
 /* Input strings stay owned by the bulk argument for both callback-free passes. */
@@ -6247,21 +6252,35 @@ static zend_uchar php_excel_parse_write_numeric_string(zend_string *str, zend_lo
 {
 	if (!cache) return is_numeric_string(ZSTR_VAL(str), ZSTR_LEN(str), lval, dval, 0);
 	for (unsigned i = 0; i < 2; i++) {
-		if (cache->strings[i] && zend_string_equals(cache->strings[i], str)) {
-			*lval = cache->longs[i];
-			*dval = cache->doubles[i];
-			return cache->types[i];
+		php_excel_numeric_string_entry *entry = &cache->recent[i];
+		if (entry->string && zend_string_equals(entry->string, str)) {
+			*lval = entry->lval;
+			*dval = entry->dval;
+			return entry->type;
+		}
+	}
+	/* Retain the two recent misses for hot pairs. Index short text by
+	 * content; a hit still requires exact string equality. Longer strings
+	 * retain the original path, avoiding an extra full-string hash. */
+	php_excel_numeric_string_entry *entry = NULL;
+	if (ZSTR_LEN(str) <= 64) {
+		zend_ulong hash = zend_string_hash_val(str);
+		entry = &cache->other[(hash ^ (hash >> 8) ^ (hash >> 16)) & 15];
+		if (entry->string && zend_string_equals(entry->string, str)) {
+			*lval = entry->lval;
+			*dval = entry->dval;
+			return entry->type;
 		}
 	}
 	zend_uchar type = is_numeric_string(ZSTR_VAL(str), ZSTR_LEN(str), lval, dval, 0);
-	cache->strings[1] = cache->strings[0];
-	cache->types[1] = cache->types[0];
-	cache->longs[1] = cache->longs[0];
-	cache->doubles[1] = cache->doubles[0];
-	cache->strings[0] = str;
-	cache->types[0] = type;
-	cache->longs[0] = type == IS_LONG ? *lval : 0;
-	cache->doubles[0] = type == IS_DOUBLE ? *dval : 0;
+	cache->recent[1] = cache->recent[0];
+	cache->recent[0].string = str;
+	cache->recent[0].type = type;
+	cache->recent[0].lval = type == IS_LONG ? *lval : 0;
+	cache->recent[0].dval = type == IS_DOUBLE ? *dval : 0;
+	if (entry) {
+		*entry = cache->recent[0];
+	}
 	return type;
 }
 
@@ -6621,7 +6640,12 @@ EXCEL_METHOD(Sheet, writeRow)
 		/* No callbacks run between date validation and commit. Never keep
 		 * the packed timestamp after this call or across books/timezones. */
 		php_excel_write_date_cache date_cache = {0};
-		php_excel_numeric_string_cache numeric_cache = {0};
+		php_excel_numeric_string_cache numeric_storage;
+		php_excel_numeric_string_cache *numeric_cache = NULL;
+		if (dtype == PHP_EXCEL_NUMERIC_STRING) {
+			memset(&numeric_storage, 0, sizeof(numeric_storage));
+			numeric_cache = &numeric_storage;
+		}
 		i = col;
 
 		{
@@ -6632,7 +6656,7 @@ EXCEL_METHOD(Sheet, writeRow)
 				if (EG(exception)) {
 					RETURN_THROWS();
 				}
-				rejection = php_excel_cell_value_rejection(book_obj, book, element, dtype, validated_strings, &date_cache, &numeric_cache);
+				rejection = php_excel_cell_value_rejection(book_obj, book, element, dtype, validated_strings, &date_cache, numeric_cache);
 				if (rejection) {
 					php_error_docref(NULL, E_WARNING, "writeRow: value for column " ZEND_LONG_FMT " cannot be written: %s; no cells were modified", scan_col, rejection);
 					RETURN_FALSE;
@@ -6646,7 +6670,7 @@ EXCEL_METHOD(Sheet, writeRow)
 				RETURN_THROWS();
 			}
 			/* Pre-scan above proved every element committable; skip re-validation. */
-			if (!php_excel_write_cell_impl(sheet, book_obj, row, i++, element, (oformat ? format : 0), dtype, true, &date_cache, &numeric_cache)) {
+			if (!php_excel_write_cell_impl(sheet, book_obj, row, i++, element, (oformat ? format : 0), dtype, true, &date_cache, numeric_cache)) {
 				php_error_docref(NULL, E_WARNING, "Failed to write cell in row " ZEND_LONG_FMT ", column " ZEND_LONG_FMT " with error '%s'", row, i-1, xlBookErrorMessage(book));
 				RETURN_FALSE;
 			}
@@ -6713,7 +6737,12 @@ EXCEL_METHOD(Sheet, writeCol)
 
 		/* Reuse packed timestamps between validation and commit. */
 		php_excel_write_date_cache date_cache = {0};
-		php_excel_numeric_string_cache numeric_cache = {0};
+		php_excel_numeric_string_cache numeric_storage;
+		php_excel_numeric_string_cache *numeric_cache = NULL;
+		if (dtype == PHP_EXCEL_NUMERIC_STRING) {
+			memset(&numeric_storage, 0, sizeof(numeric_storage));
+			numeric_cache = &numeric_storage;
+		}
 		i = row;
 
 		{
@@ -6724,7 +6753,7 @@ EXCEL_METHOD(Sheet, writeCol)
 				if (EG(exception)) {
 					RETURN_THROWS();
 				}
-				rejection = php_excel_cell_value_rejection(book_obj, book, element, dtype, validated_strings, &date_cache, &numeric_cache);
+				rejection = php_excel_cell_value_rejection(book_obj, book, element, dtype, validated_strings, &date_cache, numeric_cache);
 				if (rejection) {
 					php_error_docref(NULL, E_WARNING, "writeCol: value for row " ZEND_LONG_FMT " cannot be written: %s; no cells were modified", scan_row, rejection);
 					RETURN_FALSE;
@@ -6738,7 +6767,7 @@ EXCEL_METHOD(Sheet, writeCol)
 				RETURN_THROWS();
 			}
 			/* Pre-scan above proved every element committable; skip re-validation. */
-			if (!php_excel_write_cell_impl(sheet, book_obj, i++, col, element, oformat ? format : 0, dtype, true, &date_cache, &numeric_cache)) {
+			if (!php_excel_write_cell_impl(sheet, book_obj, i++, col, element, oformat ? format : 0, dtype, true, &date_cache, numeric_cache)) {
 				php_error_docref(NULL, E_WARNING, "Failed to write cell in row " ZEND_LONG_FMT ", column " ZEND_LONG_FMT " with error '%s'", i-1, col, xlBookErrorMessage(book));
 				RETURN_FALSE;
 			}
