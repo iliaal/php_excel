@@ -77,8 +77,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Linux x86-64, PHP 8.4.28, LibXL 5.3.0). Stored serials and rejection are unchanged.
 - Bulk sheet readers skip unused format lookups when returning an empty cell or an error value. Returned values and single-cell format output are unchanged.
 - Bulk sheet readers reuse matching cell text and formula source of at least
-  32 bytes from the last eight cache misses within the same read; hits do
-  not change eviction order. Reading 28 dispatch rows with six recurring
+  32 bytes from the last sixteen cache misses within the same read; hits do
+  not change eviction order. Reading 192 XLSX shipment notes with twelve
+  recurring descriptions via `readCol()` used 10,552 instead of 45,112 bytes
+  of incremental peak PHP memory; a mixed 14-row, 13-column `readRange()`
+  used 7,944 instead of 37,896 bytes (AMD EPYC 9V74 Linux x86-64,
+  PHP 8.4.28, LibXL 5.3.0). Seventeen or more cyclic descriptions and unique
+  descriptions showed no memory gain. Timing varied; there is no speedup
+  claim, and the 24-description XLSX control's median read time rose from
+  533 to 718 µs. Earlier, reading 28 dispatch rows with six recurring
   note columns used 7,896 instead of 39,000 bytes of incremental peak PHP
   memory in both XLS and XLSX (AMD EPYC 9V74 Linux x86-64, PHP 8.4.28,
   LibXL 5.3.0). Earlier incremental peak PHP memory measurements during
