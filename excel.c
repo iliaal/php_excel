@@ -5479,14 +5479,15 @@ typedef struct {
 /* Power-of-two long-text miss ring, independent of the date cache. */
 #define PHP_EXCEL_LONG_TEXT_CACHE_SIZE 16
 
-/* Keep the last eight successful date conversion misses in each bulk read. */
+/* Power-of-two ring of successful date conversion misses in each bulk read. */
+#define PHP_EXCEL_READ_DATE_CACHE_SIZE 16
 typedef struct {
 	/* Borrowed from earlier result cells: keep the last sixteen long-text misses. */
 	zend_string *long_text[PHP_EXCEL_LONG_TEXT_CACHE_SIZE];
 	unsigned int long_text_next;
 	/* Short codes cannot evict repeated long notes. */
 	zend_string *short_text[32];
-	php_excel_read_date_entry dates[8];
+	php_excel_read_date_entry dates[PHP_EXCEL_READ_DATE_CACHE_SIZE];
 	unsigned int date_next;
 	unsigned int date_count;
 } php_excel_read_date_cache;
@@ -5496,7 +5497,7 @@ static zend_always_inline bool php_excel_unpack_read_date(
 {
 	if (cache) {
 		for (unsigned int i = 0; i < cache->date_count; i++) {
-			const php_excel_read_date_entry *entry = &cache->dates[(cache->date_next + 7 - i) & 7];
+			const php_excel_read_date_entry *entry = &cache->dates[(cache->date_next + PHP_EXCEL_READ_DATE_CACHE_SIZE - 1 - i) & (PHP_EXCEL_READ_DATE_CACHE_SIZE - 1)];
 			if (entry->serial == serial) {
 				*timestamp = entry->timestamp;
 				return true;
@@ -5509,8 +5510,8 @@ static zend_always_inline bool php_excel_unpack_read_date(
 	if (cache) {
 		cache->dates[cache->date_next].serial = serial;
 		cache->dates[cache->date_next].timestamp = *timestamp;
-		cache->date_next = (cache->date_next + 1) & 7;
-		if (cache->date_count < 8) {
+		cache->date_next = (cache->date_next + 1) & (PHP_EXCEL_READ_DATE_CACHE_SIZE - 1);
+		if (cache->date_count < PHP_EXCEL_READ_DATE_CACHE_SIZE) {
 			cache->date_count++;
 		}
 	}
