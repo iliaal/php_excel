@@ -69,6 +69,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   AMD EPYC 9V74 Linux x86-64). XLS still reads the live sheet names.
 - Two-argument `ExcelSheet::read()` calls skip format lookups for empty cells and error values when returning the cell value. A 480-cell read took 87.51 µs instead of 120.86 µs on a sparse sheet and 118.73 µs instead of 146.02 µs on a half-populated sheet (LibXL 5.3.0). Returned values and reads that request a format are unchanged.
 - `ExcelBook::packDate()` and `AS_DATE` sheet writes read fixed-width PHP date fields without a formatted scan. Writing a 16-cell XLSX row of shipment timestamps with `ExcelSheet::writeRow()` took 14.10 µs instead of 22.28 µs per call on Linux x86-64 (AMD EPYC 9V74, PHP 8.4.28, LibXL 5.3.0). Cell values and date boundaries are unchanged.
+- Date unpacking in `ExcelBook::unpackDate()` and single-cell/bulk sheet reads
+  formats four-digit years and two-digit calendar fields directly when
+  conversion is needed, retaining PHP's date parser and the fallback for
+  wider fields. Reading 144 distinct shipment dates through `readRange()`
+  took 98.95 instead of 112.25 µs for XLS and 154.26 instead of 170.87 µs
+  for XLSX (AMD EPYC 9V74 Linux x86-64, PHP 8.4.28, LibXL 5.3.0, generated
+  shipment schedule). Mixed date/staff rows took 125.78 instead of 139.93 µs.
+  Eight recurring dates showed a smaller difference. Values, timezone
+  behavior and date parsing diagnostics are unchanged.
 - `AS_DATE` writes through `writeRow()` and `writeCol()` reuse packed serials
   for whole-second timestamps matching one of the last eight successful cache
   misses during preflight and commit of the same call. Writing 144 shift
