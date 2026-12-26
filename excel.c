@@ -3843,8 +3843,23 @@ static bool _php_excel_date_unpack(BookHandle book, double dt, zend_long *out)
 		return true;
 	}
 
-	length = snprintf(datetime, sizeof(datetime), "%04d-%02d-%02d %02d:%02d:%02d",
-		year, month, day, hour, minute, second);
+	if (year >= 0 && year <= 9999 && month >= 0 && month <= 99
+			&& day >= 0 && day <= 99 && hour >= 0 && hour <= 99
+			&& minute >= 0 && minute <= 99 && second >= 0 && second <= 99) {
+		/* The usual four-digit year and two-digit fields have fixed widths.
+		 * Keep the formatted fallback for unusual values returned by LibXL. */
+		const int fields[] = {year / 100, year % 100, month, day, hour, minute, second};
+		const unsigned int positions[] = {0, 2, 5, 8, 11, 14, 17};
+		memcpy(datetime, "0000-00-00 00:00:00", 20);
+		for (unsigned int i = 0; i < 7; ++i) {
+			datetime[positions[i]] = '0' + fields[i] / 10;
+			datetime[positions[i] + 1] = '0' + fields[i] % 10;
+		}
+		length = 19;
+	} else {
+		length = snprintf(datetime, sizeof(datetime), "%04d-%02d-%02d %02d:%02d:%02d",
+			year, month, day, hour, minute, second);
+	}
 	php_date_instantiate(php_date_get_date_ce(), &date);
 	date_obj = Z_PHPDATE_P(&date);
 	if (php_date_initialize(date_obj, datetime, length, "!Y-m-d H:i:s", NULL, PHP_DATE_INIT_FORMAT)
