@@ -117,6 +117,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   LibXL 5.3.0, AMD EPYC 9V74 Linux x86-64). Cell values and diagnostics
   are unchanged.
 
+### Performance
+- Bulk sheet date reads reuse serials matching one of the last sixteen
+  successful conversion misses within the same read (hits do not change
+  eviction order). Reading a generated 18-row, eight-column two-week rota
+  with fourteen recurring timestamps through `readRange()` took
+  36.90 instead of 221.36 µs for XLS and 112.33 instead of 325.53 µs
+  for XLSX (AMD EPYC 9V74 Linux x86-64, PHP 8.4.28, LibXL 5.3.0).
+  Mixed staff/date rows also improved; two-, eight-, seventeen-date and
+  unique-date controls had overlapping timing ranges. Returned values
+  are unchanged.
+
 ### Fixed
 - ExcelSheet::readRange(), readRow(), readCol(), readSparseRow() and readSparseCol() stop reading as soon as a memory-limit error is pending, free the partial result, and let the usual "Allowed memory size exhausted" fatal error end the script, with shutdown functions running. On PHP 8.2.35+, 8.3.36+, 8.4.27+, 8.5.12+ and 8.6, which defer that error until the call returns, a large read kept going until twice memory_limit, where PHP ends the process without shutdown; under FrankenPHP that took down the whole server process.
 - Strict XLSX ISO 8601 date cells are recognized by `isDate()` and return
