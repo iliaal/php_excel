@@ -127,6 +127,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are unchanged.
 
 ### Performance
+- Single-cell `ExcelSheet::write()` calls with a valid non-null `AS_DATE`
+  timestamp reuse the packed serial from validation during the same call.
+  Writing 144 distinct dispatch timestamps through `write()` with an explicit
+  number format took 183.45 instead of 249.82 µs for XLS and 215.98 instead of
+  294.71 µs for XLSX (AMD EPYC 9V74 Linux x86-64, PHP 8.4.28, LibXL 5.3.0).
+  Mixed date/text writes also improved; plain number and text controls showed
+  no clear change. Values, format and timestamp rejection are unchanged.
 - Bulk sheet date reads reuse serials matching one of the last sixteen
   successful conversion misses within the same read (hits do not change
   eviction order). Reading a generated 18-row, eight-column two-week rota

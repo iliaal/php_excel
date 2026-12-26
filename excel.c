@@ -6584,15 +6584,26 @@ EXCEL_METHOD(Sheet, write)
 		FORMAT_FROM_OBJECT(format, oformat);
 		EXCEL_REQUIRE_SAME_BOOK(oformat, object);
 	}
+	/* A single AS_DATE write also validates before touching the cell.
+	 * Reuse that packed serial during the callback-free commit, just as
+	 * the bulk writers do. Other types do not initialize a date cache. */
+	php_excel_write_date_cache date_storage;
+	php_excel_write_date_cache *date_cache = NULL;
+	if (dtype == PHP_EXCEL_DATE) {
+		memset(&date_storage, 0, sizeof(date_storage));
+		date_cache = &date_storage;
+	}
 	{
-		const char *rejection = php_excel_cell_value_rejection(book_obj, book, data, dtype, NULL, NULL, NULL);
+		const char *rejection = php_excel_cell_value_rejection(book_obj, book, data, dtype, NULL, date_cache, NULL);
 		if (rejection) {
 			php_error_docref(NULL, E_WARNING, "Cell value cannot be written: %s", rejection);
 			RETURN_FALSE;
 		}
 	}
 
-	if (!php_excel_write_cell(sheet, book_obj, row, col, data, oformat ? format : 0, dtype)) {
+	if (!(date_cache
+			? php_excel_write_cell_impl(sheet, book_obj, row, col, data, oformat ? format : 0, dtype, false, date_cache, NULL)
+			: php_excel_write_cell(sheet, book_obj, row, col, data, oformat ? format : 0, dtype))) {
 		php_error_docref(NULL, E_WARNING, "Failed to write cell in row " ZEND_LONG_FMT ", column " ZEND_LONG_FMT " with error '%s'", row, col, xlBookErrorMessage(book));
 		RETURN_FALSE;
 	}
