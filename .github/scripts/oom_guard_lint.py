@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Fail when a for/while/do loop in excel.c reads cells without an OOM guard that frees.
+"""Fail when a loop in excel.c reads cells or creates format wrappers without an OOM guard.
 
-A for, while or do body (other than `do { } while (0)`) that calls php_excel_read_cell() or
-php_excel_read_cell_with_type() must call php_excel_oom_pending() before that read, so a
-pending memory-limit error stops the read instead of hitting PHP's hard limit.
+A for, while or do body (other than `do { } while (0)`) that calls php_excel_read_cell(),
+php_excel_read_cell_with_type() or excel_object_new_format() must check php_excel_oom_pending()
+before that call, so a pending memory-limit error stops the loop instead of hitting PHP's hard limit.
 
 The guard must be the condition of an `if` whose branch frees the partial result before
 it returns: zval_ptr_dtor(X) for every X that the enclosing function passed to
 array_init()/array_init_size() before the guard and has not yet handed to an add_*zval()
 call (return_value, plus a row array still being filled, as in readRange). Every such
-check before the read must free, not just one of them. Only those two call forms are
+check before the call must free, not just one of them. Only those three call forms are
 recognised; the error message says so. The branch must then leave the function: the
 first top-level return/RETURN_*(), break, continue or goto in it must be a return, so a
 branch that frees and then breaks or falls through (and keeps using the freed array)
@@ -21,7 +21,7 @@ import re
 import sys
 from pathlib import Path
 
-READ_RE = re.compile(r"\bphp_excel_read_cell(_with_type)?\s*\(")
+SINK_RE = re.compile(r"\b(php_excel_read_cell(?:_with_type)?|excel_object_new_format)\s*\(")
 GUARD_RE = re.compile(r"\bphp_excel_oom_pending\s*\(")
 KEYWORD_RE = re.compile(r"\b(do|for|while)\b")
 IF_RE = re.compile(r"\bif\s*\(")
@@ -290,23 +290,20 @@ def leaves_without_return(text: str, guard_pos: int) -> str | None:
     return f"leaves by {exit_}" if exit_ else "falls through"
 
 
-def _read_name(m: re.Match) -> str:
-    return "php_excel_read_cell_with_type" if m.group(1) else "php_excel_read_cell"
-
-
 def lint_text(src: str, filename: str = "excel.c") -> list[str]:
-    """Return error strings for unguarded read-cell calls inside loop bodies."""
+    """Return error strings for unguarded cell reads or format allocations inside loops."""
     code = strip_comments_and_strings(src)
     errors = []
     seen = set()
     for _kind, _header_pos, body_start, body_end in iter_loops(code):
         body = code[body_start:body_end]
         guards = [body_start + g.start() for g in GUARD_RE.finditer(body)]
-        for m in READ_RE.finditer(body):
-            read_pos = body_start + m.start()
-            before = [g for g in guards if g < read_pos]
+        for m in SINK_RE.finditer(body):
+            name = m.group(1)
+            sink_pos = body_start + m.start()
+            before = [g for g in guards if g < sink_pos]
             if before:
-                # Every check before the read must free: one that frees does not
+                # Every check before the call must free: one that frees does not
                 # excuse a later one that leaks.
                 for g in before:
                     leaves = leaves_without_return(code, g)
@@ -315,7 +312,7 @@ def lint_text(src: str, filename: str = "excel.c") -> list[str]:
                         seen.add(key)
                         errors.append(
                             f"{filename}:{_line_at(src, g)}: php_excel_oom_pending() check before "
-                            f"{_read_name(m)} must return after freeing the partial result: its "
+                            f"{name} must return after freeing the partial result: its "
                             f"branch {leaves}"
                         )
                     gap = missing_frees(code, g)
@@ -326,19 +323,19 @@ def lint_text(src: str, filename: str = "excel.c") -> list[str]:
                     frees = ", ".join(f"zval_ptr_dtor({x})" for x in gap)
                     errors.append(
                         f"{filename}:{_line_at(src, g)}: php_excel_oom_pending() check before "
-                        f"{_read_name(m)} must free the partial result before returning: "
+                        f"{name} must free the partial result before returning: "
                         f"missing {frees} ({RECOGNISED})"
                     )
                 continue
-            key = (filename, read_pos, _read_name(m))
+            key = (filename, sink_pos, name)
             if key in seen:
                 continue
             seen.add(key)
-            name = _read_name(m)
-            line = _line_at(src, read_pos)
+            line = _line_at(src, sink_pos)
+            action = "format allocation" if name == "excel_object_new_format" else "read"
             errors.append(
                 f"{filename}:{line}: loop that calls {name} must check "
-                f"php_excel_oom_pending() before the read and free the partial result"
+                f"php_excel_oom_pending() before the {action} and free the partial result"
             )
     return errors
 

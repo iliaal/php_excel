@@ -3650,6 +3650,12 @@ EXCEL_METHOD(Book, getAllFormats)
 	for (c = 0; c < fc; c++) {
 		FormatHandle format;
 
+		/* On deferred-OOM engines, stop allocating wrappers before the
+		 * pending memory error escalates to the hard process limit. */
+		if (UNEXPECTED(php_excel_oom_pending())) {
+			zval_ptr_dtor(return_value);
+			RETURN_FALSE;
+		}
 		if ((format = xlBookFormat(book, c))) {
 			excel_format_object *fo;
 			zval value;

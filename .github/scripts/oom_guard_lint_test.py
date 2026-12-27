@@ -57,11 +57,12 @@ def blank_comments_and_literals(src: str) -> str:
     return "".join(out)
 
 
-# The readers of excel.c and the partial results each one's php_excel_oom_pending()
-# check has live, listed by hand from excel.c. This is the independent reference for
+# The guarded enumeration/read loops of excel.c and the partial results each
+# php_excel_oom_pending() check has live, listed by hand. This is the independent reference for
 # the repo checks: they do not use lint.iter_loops or lint.live_partial_results to
 # decide which readers exist or which arrays they build.
 EXPECTED_LIVE_BY_READER = {
+    "getAllFormats": ["return_value"],
     "readRow": ["return_value"],
     "readCol": ["return_value"],
     "readRange": ["return_value", "&row_value"],
@@ -800,6 +801,38 @@ void f(void) {
             mutant = src.replace(before, after, 1)
             self.assertNotEqual(mutant, src)
             self.assertNotEqual(lint_live_by_reader(mutant), expected, after)
+
+    def test_format_enumeration_requires_guard_and_cleanup(self):
+        src = """
+void f(void) {
+    array_init_size(return_value, fc);
+    for (c = 0; c < fc; c++) {
+        if (php_excel_oom_pending()) {
+            zval_ptr_dtor(return_value);
+            RETURN_FALSE;
+        }
+        if ((format = xlBookFormat(book, c))) {
+            ZVAL_OBJ(&value, excel_object_new_format(excel_ce_format));
+            add_next_index_zval(return_value, &value);
+        }
+    }
+}
+"""
+        self.assertPass(run_lint(src))
+        guard = """        if (php_excel_oom_pending()) {
+            zval_ptr_dtor(return_value);
+            RETURN_FALSE;
+        }
+"""
+        self.assertFail(run_lint(src.replace(guard, "")),
+                        "loop that calls excel_object_new_format must check "
+                        "php_excel_oom_pending() before the format allocation")
+        self.assertFail(run_lint(src.replace("zval_ptr_dtor(return_value);", "")),
+                        "check before excel_object_new_format must free the partial result")
+        self.assertFail(run_lint(src.replace("RETURN_FALSE;", "break;")),
+                        "check before excel_object_new_format must return after freeing")
+        # Single-object creation outside a loop is still outside this lint.
+        self.assertPass(run_lint("void f(void) { excel_object_new_format(excel_ce_format); }"))
 
     def test_repo_excel_c_passes(self):
         self.assertTrue(REPO_EXCEL.is_file(), f"missing {REPO_EXCEL}")

@@ -152,6 +152,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are unchanged.
 
 ### Fixed
+- `ExcelBook::getAllFormats()` stops and frees the partial format wrappers when
+  a deferred PHP memory-limit error is pending, rather than reaching the hard
+  process limit and skipping shutdown handlers.
 - ExcelSheet::readRange(), readRow(), readCol(), readSparseRow() and readSparseCol() stop reading as soon as a memory-limit error is pending, free the partial result, and let the usual "Allowed memory size exhausted" fatal error end the script, with shutdown functions running. On PHP 8.2.35+, 8.3.36+, 8.4.27+, 8.5.12+ and 8.6, which defer that error until the call returns, a large read kept going until twice memory_limit, where PHP ends the process without shutdown; under FrankenPHP that took down the whole server process.
 - Strict XLSX ISO 8601 date cells are recognized by `isDate()` and return
   timestamps in single-cell and bulk readers, even without a date number format.
