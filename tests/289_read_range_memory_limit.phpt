@@ -23,7 +23,8 @@ if (!$deferred) {
 ?>
 --FILE--
 <?php
-/* A 1024 x 1024 range of empty cells builds about 17 MB of arrays. With
+/* A 1024 x 1024 range with a numeric cell in alternating rows still needs
+ * about 8 MB of nonempty arrays (even when empty rows are shared). With
  * memory_limit=4M a read that ignores the pending error reaches the hard
  * limit (twice memory_limit), where PHP prints "Hard memory limit" and calls
  * _exit(): no shutdown functions run. The read must instead stop, free what
@@ -46,7 +47,9 @@ register_shutdown_function(static function () {
 });
 $book = new ExcelBook(null, null, true);
 $sheet = $book->addSheet('Big');
-$sheet->write(1024, 1023, 1);
+for ($row = 2; $row <= 1024; $row += 2) {
+    $sheet->write($row, 1023, 1);
+}
 $before = memory_get_usage();
 $sheet->readRange(1, 1024, 0, 1023, false);
 echo "returned\n";

@@ -5873,6 +5873,7 @@ EXCEL_METHOD(Sheet, readRange)
 	BookHandle book;
 	bool read_formula = 1;
 	php_excel_read_date_cache date_cache = {0};
+	zend_array *empty_row = NULL;
 
 	if (zend_parse_parameters(ZEND_NUM_ARGS(), "llll|b", &row_start, &row_end, &col_start, &col_end, &read_formula) == FAILURE) {
 		RETURN_FALSE;
@@ -5896,6 +5897,7 @@ EXCEL_METHOD(Sheet, readRange)
 	array_init_size(return_value, row_count);
 	for (r = row_start; r <= row_end; r++) {
 		zval row_value;
+		bool all_empty = true;
 		array_init_size(&row_value, col_count);
 		for (c = col_start; c <= col_end; c++) {
 			zval value;
@@ -5926,7 +5928,22 @@ EXCEL_METHOD(Sheet, readRange)
 					RETURN_FALSE;
 				}
 			}
+			if (all_empty && (Z_TYPE(value) != IS_STRING || Z_STRLEN(value) != 0)) {
+				all_empty = false;
+			}
 			add_next_index_zval(&row_value, &value);
+		}
+		/* Empty-string rows have identical packed values; the result owns
+		 * the first such row. PHP copy-on-write keeps edits independent.
+		 * Still read every cell so formula, blank and error handling is unchanged. */
+		if (all_empty) {
+			if (empty_row) {
+				zval_ptr_dtor(&row_value);
+				GC_ADDREF(empty_row);
+				ZVAL_ARR(&row_value, empty_row);
+			} else {
+				empty_row = Z_ARR(row_value);
+			}
 		}
 		add_next_index_zval(return_value, &row_value);
 	}
