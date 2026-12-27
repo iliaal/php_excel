@@ -5868,6 +5868,26 @@ EXCEL_METHOD(Sheet, readCol)
 }
 /* }}} */
 
+/* Dense read rows contain only scalar cell values. Preserve the exact
+ * double representation (including signed zero); PHP's normal strict
+ * comparison treats +0.0 and -0.0 as equal. Only share strings that
+ * already have the same allocation: the per-read text cache borrows
+ * pointers from result cells and must not retain a freed row's strings. */
+static int php_excel_compare_read_cells(const void *a, const void *b)
+{
+	zval *left = (zval *) a;
+	zval *right = (zval *) b;
+
+	if (Z_TYPE_P(left) == IS_STRING && Z_TYPE_P(right) == IS_STRING) {
+		return Z_STR_P(left) != Z_STR_P(right);
+	}
+	if (Z_TYPE_P(left) == IS_DOUBLE && Z_TYPE_P(right) == IS_DOUBLE) {
+		return memcmp(&Z_DVAL_P(left), &Z_DVAL_P(right), sizeof(double));
+	}
+
+	return fast_is_identical_function(left, right) ? 0 : 1;
+}
+
 EXCEL_METHOD(Sheet, readRange)
 {
 	zval *object = ZEND_THIS;
@@ -5880,6 +5900,7 @@ EXCEL_METHOD(Sheet, readRange)
 	bool read_formula = 1;
 	php_excel_read_date_cache date_cache = {0};
 	zend_array *empty_row = NULL;
+	zend_array *previous_nonempty = NULL;
 
 	if (zend_parse_parameters(ZEND_NUM_ARGS(), "llll|b", &row_start, &row_end, &col_start, &col_end, &read_formula) == FAILURE) {
 		RETURN_FALSE;
@@ -5950,6 +5971,13 @@ EXCEL_METHOD(Sheet, readRange)
 			} else {
 				empty_row = Z_ARR(row_value);
 			}
+		} else if (previous_nonempty
+				&& zend_hash_compare(previous_nonempty, Z_ARR(row_value), php_excel_compare_read_cells, true) == 0) {
+			zval_ptr_dtor(&row_value);
+			GC_ADDREF(previous_nonempty);
+			ZVAL_ARR(&row_value, previous_nonempty);
+		} else {
+			previous_nonempty = Z_ARR(row_value);
 		}
 		add_next_index_zval(return_value, &row_value);
 	}

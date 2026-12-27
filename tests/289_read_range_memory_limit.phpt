@@ -23,8 +23,9 @@ if (!$deferred) {
 ?>
 --FILE--
 <?php
-/* A 1024 x 1024 range with a numeric cell in alternating rows still needs
- * about 8 MB of nonempty arrays (even when empty rows are shared). With
+/* A 256 x 4096 range with a distinct numeric cell in alternating rows
+ * still needs about 8 MB of nonempty arrays (even when identical rows
+ * are shared). With
  * memory_limit=4M a read that ignores the pending error reaches the hard
  * limit (twice memory_limit), where PHP prints "Hard memory limit" and calls
  * _exit(): no shutdown functions run. The read must instead stop, free what
@@ -41,17 +42,17 @@ if ($module === null) {
 }
 $code = <<<'CODE'
 register_shutdown_function(static function () {
-    // A row holds 1024 slots (16 KB), so leaking even one shows up here.
+    // A row holds 4096 slots (64 KB), so leaking even one shows up here.
     $grown = memory_get_usage() - $GLOBALS['before'];
     echo "shutdown ran, partial result ", $grown < 8192 ? "freed" : "held ($grown bytes)", "\n";
 });
 $book = new ExcelBook(null, null, true);
 $sheet = $book->addSheet('Big');
-for ($row = 2; $row <= 1024; $row += 2) {
-    $sheet->write($row, 1023, 1);
+for ($row = 2; $row <= 256; $row += 2) {
+    $sheet->write($row, 4095, $row);
 }
 $before = memory_get_usage();
-$sheet->readRange(1, 1024, 0, 1023, false);
+$sheet->readRange(1, 256, 0, 4095, false);
 echo "returned\n";
 CODE;
 $command = [
