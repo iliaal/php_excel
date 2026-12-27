@@ -127,6 +127,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are unchanged.
 
 ### Performance
+- `ExcelSheet::readRange()` shares identical rows containing only empty strings
+  within a single result. Reading a 192-row, 24-column dispatch schedule
+  with an entry every 24 rows used 19,176 instead of 146,544 bytes of
+  incremental peak PHP memory in both XLS and XLSX (AMD EPYC 9V74 Linux
+  x86-64, PHP 8.4.28, LibXL 5.3.0). With alternating populated rows the
+  peak dropped to 80,424 bytes; dense controls showed unchanged peak memory.
+  Values and independent PHP edits are unchanged; no clear speed difference.
 - Single-cell `ExcelSheet::write()` calls with a valid non-null `AS_DATE`
   timestamp reuse the packed serial from validation during the same call.
   Writing 144 distinct dispatch timestamps through `write()` with an explicit
