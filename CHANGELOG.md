@@ -159,6 +159,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are unchanged.
 
 ### Fixed
+- `ExcelSheet::read()` enforces typed-property references passed as its
+  `$format` output parameter, throwing `TypeError` and preserving the existing
+  value instead of writing `null` on a failed read or an incompatible
+  `ExcelFormat` on success.
+- Destructors of `ExcelBook::setLoadCallback()` return values and replaced
+  callables run inside the native load guard, so `Fiber::suspend()` throws
+  `FiberError` and a fatal error restores the workbook load state before
+  shutdown handlers run.
 - `ExcelBook::getAllFormats()` stops and frees the partial format wrappers when
   a deferred PHP memory-limit error is pending, rather than reaching the hard
   process limit and skipping shutdown handlers.
