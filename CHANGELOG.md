@@ -127,6 +127,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are unchanged.
 
 ### Performance
+- `ExcelSheet::readRange()` reuses the two most recently used distinct
+  nonempty result rows when scalar values (including double bits) match
+  exactly and strings share allocations. A 96-row alternating shipment
+  status/service schedule used 3,360 instead of 23,448 bytes of
+  incremental peak PHP memory in XLS and XLSX (PHP 8.4.28, LibXL 4.6.0
+  and 5.3.0, AMD EPYC 9V74 Linux x86-64). Grouped and unique rows retain
+  their previous memory use. PHP 8.1 retains the hash-table comparator;
+  PHP 8.2 and later compare packed cells directly. Values and independent
+  PHP edits are unchanged.
 - `ExcelSheet::readRange()` also reuses the last nonempty result row when
   its scalar values match exactly and its strings already share allocations.
   Reading 120 shipment status/service rows grouped by identical values used
