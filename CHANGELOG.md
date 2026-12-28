@@ -7,7 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-28
+
 ### Changed
+- Windows release DLLs are built against LibXL 5.3.1.
 - On `AS_NUMERIC_STRING` row and column writes, retain the two most recent
   parse misses and index additional exact text up to 64 bytes in a bounded
   16-slot cache shared by preflight and commit of that call. Writing 144 XLSX
@@ -1076,7 +1079,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.8] - 2010-08-01
 	* Initial Release
 
-[Unreleased]: https://github.com/iliaal/php_excel/compare/3.0.0...HEAD
+[Unreleased]: https://github.com/iliaal/php_excel/compare/3.0.1...HEAD
+[3.0.1]: https://github.com/iliaal/php_excel/releases/tag/3.0.1
 [3.0.0]: https://github.com/iliaal/php_excel/releases/tag/3.0.0
 [2.10.0]: https://github.com/iliaal/php_excel/releases/tag/2.10.0
 [2.9.1]: https://github.com/iliaal/php_excel/releases/tag/2.9.1
