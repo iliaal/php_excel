@@ -1789,7 +1789,7 @@ static void LIBXL_CALLING php_excel_load_progress_cb(int percent)
 	zval callback, retval, arg;
 	zend_fcall_info fci;
 	zend_fcall_info_cache fcc;
-	bool bailed = false;
+	volatile bool bailed = false;
 
 	if (!bobj || EXCEL_G(load_progress_bailout) || EG(exception) || Z_ISUNDEF(bobj->load_callback)) {
 		return;
@@ -1815,6 +1815,9 @@ static void LIBXL_CALLING php_excel_load_progress_cb(int percent)
 	zend_fiber_switch_block();
 	zend_try {
 		zend_call_function(&fci, fcc.function_handler ? &fcc : NULL);
+		/* Both destructors can run user code while LibXL is still loading. */
+		zval_ptr_dtor(&retval);
+		zval_ptr_dtor(&callback);
 	} zend_catch {
 		bailed = true;
 	} zend_end_try();
@@ -1824,8 +1827,6 @@ static void LIBXL_CALLING php_excel_load_progress_cb(int percent)
 		EXCEL_G(load_progress_bailout) = true;
 		return;
 	}
-	zval_ptr_dtor(&retval);
-	zval_ptr_dtor(&callback);
 }
 #endif
 
