@@ -5874,7 +5874,7 @@ EXCEL_METHOD(Sheet, readCol)
  * comparison treats +0.0 and -0.0 as equal. Only share strings that
  * already have the same allocation: the per-read text cache borrows
  * pointers from result cells and must not retain a freed row's strings. */
-static int php_excel_compare_read_cells(const void *a, const void *b)
+static inline int php_excel_compare_read_cells(const void *a, const void *b)
 {
 	zval *left = (zval *) a;
 	zval *right = (zval *) b;
@@ -5887,6 +5887,28 @@ static int php_excel_compare_read_cells(const void *a, const void *b)
 	}
 
 	return fast_is_identical_function(left, right) ? 0 : 1;
+}
+
+/* Both arrays were constructed by this readRange call as dense, packed
+ * rows of the same nonzero width. A last-cell check cheaply rejects
+ * rows that differ at the end (such as a shared label with a unique ID). */
+static inline bool php_excel_read_rows_identical(zend_array *left, zend_array *right, zend_ulong width)
+{
+#if PHP_VERSION_ID < 80200
+	/* PHP 8.1 stores packed entries in Buckets rather than arPacked zvals. */
+	(void) width;
+	return zend_hash_compare(left, right, php_excel_compare_read_cells, true) == 0;
+#else
+	if (php_excel_compare_read_cells(&left->arPacked[width - 1], &right->arPacked[width - 1])) {
+		return false;
+	}
+	for (zend_ulong i = 0; i + 1 < width; i++) {
+		if (php_excel_compare_read_cells(&left->arPacked[i], &right->arPacked[i])) {
+			return false;
+		}
+	}
+	return true;
+#endif
 }
 
 EXCEL_METHOD(Sheet, readRange)
@@ -5902,6 +5924,7 @@ EXCEL_METHOD(Sheet, readRange)
 	php_excel_read_date_cache date_cache = {0};
 	zend_array *empty_row = NULL;
 	zend_array *previous_nonempty = NULL;
+	zend_array *older_nonempty = NULL;
 
 	if (zend_parse_parameters(ZEND_NUM_ARGS(), "llll|b", &row_start, &row_end, &col_start, &col_end, &read_formula) == FAILURE) {
 		RETURN_FALSE;
@@ -5972,13 +5995,27 @@ EXCEL_METHOD(Sheet, readRange)
 			} else {
 				empty_row = Z_ARR(row_value);
 			}
-		} else if (previous_nonempty
-				&& zend_hash_compare(previous_nonempty, Z_ARR(row_value), php_excel_compare_read_cells, true) == 0) {
-			zval_ptr_dtor(&row_value);
-			GC_ADDREF(previous_nonempty);
-			ZVAL_ARR(&row_value, previous_nonempty);
 		} else {
-			previous_nonempty = Z_ARR(row_value);
+			/* Borrow the two most recently used distinct nonempty rows
+			 * from the result. This also covers alternating row templates. */
+			zend_array *match = NULL;
+			if (previous_nonempty
+					&& php_excel_read_rows_identical(previous_nonempty, Z_ARR(row_value), col_count)) {
+				match = previous_nonempty;
+			} else if (older_nonempty
+					&& php_excel_read_rows_identical(older_nonempty, Z_ARR(row_value), col_count)) {
+				match = older_nonempty;
+				older_nonempty = previous_nonempty;
+				previous_nonempty = match;
+			} else {
+				older_nonempty = previous_nonempty;
+				previous_nonempty = Z_ARR(row_value);
+			}
+			if (match) {
+				zval_ptr_dtor(&row_value);
+				GC_ADDREF(match);
+				ZVAL_ARR(&row_value, match);
+			}
 		}
 		add_next_index_zval(return_value, &row_value);
 	}
