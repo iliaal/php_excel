@@ -5507,8 +5507,8 @@ typedef struct {
 	/* Borrowed from earlier result cells: keep the last sixteen long-text misses. */
 	zend_string *long_text[PHP_EXCEL_LONG_TEXT_CACHE_SIZE];
 	unsigned int long_text_next;
-	/* Short codes cannot evict repeated long notes. */
-	zend_string *short_text[32];
+	/* Two recent distinct short texts per bucket; independent of long notes. */
+	zend_string *short_text[32][2];
 	php_excel_read_date_entry dates[PHP_EXCEL_READ_DATE_CACHE_SIZE];
 	unsigned int date_next;
 	unsigned int date_count;
@@ -5572,12 +5572,22 @@ static zend_always_inline void php_excel_set_read_text(zval *val, const char *s,
 		unsigned char middle = (unsigned char) s[len / 2];
 		size_t hash = (unsigned char) s[0] ^ (unsigned char) s[len - 1] ^ len;
 		size_t slot = (hash ^ ((size_t) (middle ^ (middle >> 3)) << 3)) & 31;
-		zend_string *text = cache->short_text[slot];
+		zend_string **recent = cache->short_text[slot];
+		zend_string *text = recent[0];
 		if (text && ZSTR_LEN(text) == len && memcmp(ZSTR_VAL(text), s, len) == 0) {
 			ZVAL_STR_COPY(val, text);
 		} else {
-			ZVAL_STRINGL(val, s, len);
-			cache->short_text[slot] = Z_STR_P(val);
+			text = recent[1];
+			if (text && ZSTR_LEN(text) == len && memcmp(ZSTR_VAL(text), s, len) == 0) {
+				ZVAL_STR_COPY(val, text);
+			} else {
+				ZVAL_STRINGL(val, s, len);
+				text = Z_STR_P(val);
+			}
+			/* Promote the second hit as well as a miss, so a hot code
+			 * survives a third colliding value. The result owns both. */
+			recent[1] = recent[0];
+			recent[0] = text;
 		}
 	} else {
 		/* Zend already shares empty and single-byte strings. */
