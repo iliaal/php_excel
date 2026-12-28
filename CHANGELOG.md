@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+- Bulk sheet readers retain the two most recently used distinct 2–31-byte
+  cell texts or formula sources in each of the 32 short-text cache buckets.
+  Reading 220 XLS/XLSX shipment statuses cycling 22 status names with
+  `readCol()` used 10,280 instead of 13,304 bytes of incremental peak PHP
+  memory (PHP 8.4.28, LibXL 4.6.0/5.3.0, AMD EPYC 9V74 Linux x86-64).
+  An alternating colliding pair used 8,328 instead of 17,048 bytes; unique
+  values and strict three-way collisions had unchanged peak memory.
+  Values and independent edits are unchanged; no speed improvement claimed.
+
 ## [3.0.1] - 2026-12-28
 
 ### Changed
