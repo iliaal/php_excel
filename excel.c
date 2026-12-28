@@ -6186,9 +6186,7 @@ EXCEL_METHOD(Sheet, read)
 			/* Clear the out-param last: it can run a userland destructor, so
 			 * no native work (including xlBookErrorMessage above) may follow. */
 			if (oformat) {
-				ZVAL_DEREF(oformat);
-				zval_ptr_dtor(oformat);
-				ZVAL_NULL(oformat);
+				ZEND_TRY_ASSIGN_REF_NULL(oformat);
 			}
 			RETURN_FALSE;
 		}
@@ -6206,9 +6204,7 @@ EXCEL_METHOD(Sheet, read)
 		fo->book = book;
 		EXCEL_INIT_PARENT(fo, object);
 
-		ZVAL_DEREF(oformat);
-		zval_ptr_dtor(oformat);
-		ZVAL_COPY_VALUE(oformat, &format_result);
+		ZEND_TRY_ASSIGN_REF_VALUE(oformat, &format_result);
 	}
 }
 /* }}} */
