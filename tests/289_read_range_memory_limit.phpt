@@ -49,28 +49,33 @@ register_shutdown_function(static function () {
 $book = new ExcelBook(null, null, true);
 $sheet = $book->addSheet('Big');
 for ($row = 2; $row <= 256; $row += 2) {
-    $sheet->write($row, 4095, $row);
+    $sheet->write($row, (int)$argv[1], $row);
 }
+$sheet->write(256, 4095, 256);
 $before = memory_get_usage();
 $sheet->readRange(1, 256, 0, 4095, false);
 echo "returned\n";
 CODE;
-$command = [
-    '/usr/bin/env', 'USE_ZEND_ALLOC=1', 'USE_TRACKED_ALLOC=0',
-    PHP_BINARY, '-n', '-d', "extension={$module}",
-    '-d', 'memory_limit=4M', '-r', $code,
-];
-$process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
-$output = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
-fclose($pipes[1]);
-fclose($pipes[2]);
-$status = proc_close($process);
-$ok = $status === 255
-    && str_contains($output, 'Allowed memory size of 4194304 bytes exhausted')
-    && str_contains($output, 'shutdown ran, partial result freed')
-    && !str_contains($output, 'Hard memory limit')
-    && !str_contains($output, 'returned');
-echo $ok ? "OK\n" : "FAIL (exit $status)\n" . substr($output, -400) . "\n";
+// A nonempty row may materialize immediately or on its last cell.
+foreach ([0, 4095] as $column) {
+    $command = [
+        '/usr/bin/env', 'USE_ZEND_ALLOC=1', 'USE_TRACKED_ALLOC=0',
+        PHP_BINARY, '-n', '-d', "extension={$module}",
+        '-d', 'memory_limit=4M', '-r', $code, '--', (string)$column,
+    ];
+    $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    $output = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $status = proc_close($process);
+    $ok = $status === 255
+        && str_contains($output, 'Allowed memory size of 4194304 bytes exhausted')
+        && str_contains($output, 'shutdown ran, partial result freed')
+        && !str_contains($output, 'Hard memory limit')
+        && !str_contains($output, 'returned');
+    echo $ok ? "OK\n" : "FAIL (exit $status)\n" . substr($output, -400) . "\n";
+}
 ?>
 --EXPECT--
+OK
 OK

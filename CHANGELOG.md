@@ -16,6 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   An alternating colliding pair used 8,328 instead of 17,048 bytes; unique
   values and strict three-way collisions had unchanged peak memory.
   Values and independent edits are unchanged; no speed improvement claimed.
+- After `readRange()` encounters an all-empty-string row, later rows
+  probe each cell but reuse the empty template until a nonempty result
+  requires an independent copy. Blank cells, formulas, errors, values and
+  copy-on-write semantics are unchanged. A generated 192 × 240 dispatch
+  schedule with one numeric entry every 24 rows took 347.90 instead of
+  633.57 µs in XLS (45.1% less CPU time) and 2,148.27 instead of
+  2,594.70 µs in XLSX (17.2% less) on LibXL 5.3.0, PHP 8.4.28,
+  AMD EPYC 9V74 Linux x86-64 (medians of seven alternating process pairs).
+  LibXL 4.6.0 also improved; ranges without an empty row showed no reliable
+  timing change. Peak PHP memory was unchanged.
 
 ## [3.0.1] - 2026-12-28
 
