@@ -5959,24 +5959,68 @@ EXCEL_METHOD(Sheet, readRange)
 	for (r = row_start; r <= row_end; r++) {
 		zval row_value;
 		bool all_empty = true;
-		array_init_size(&row_value, col_count);
-		for (c = col_start; c <= col_end; c++) {
-			zval value;
+		/* The first empty row supplies a template. Keep the original packed
+		 * append loop for ranges that have not encountered an empty row. */
+		if (!empty_row) {
+			array_init_size(&row_value, col_count);
+			for (c = col_start; c <= col_end; c++) {
+				zval value;
 
-			ZVAL_UNDEF(&value);
-			if (EG(exception)) {
-				zval_ptr_dtor(&row_value);
-				zval_ptr_dtor(return_value);
-				RETURN_THROWS();
+				ZVAL_UNDEF(&value);
+				if (EG(exception)) {
+					zval_ptr_dtor(&row_value);
+					zval_ptr_dtor(return_value);
+					RETURN_THROWS();
+				}
+				if (UNEXPECTED(php_excel_oom_pending())) {
+					/* The queued memory-limit error ends the script. */
+					zval_ptr_dtor(&row_value);
+					zval_ptr_dtor(return_value);
+					RETURN_FALSE;
+				}
+				{
+					int read_rc = php_excel_read_cell((int) r, (int) c, &value, sheet, book, text_bobj, NULL, read_formula, &date_cache);
+					if (read_rc != 1) {
+						zval_ptr_dtor(&value);
+						zval_ptr_dtor(&row_value);
+						zval_ptr_dtor(return_value);
+						if (read_rc < 0) {
+							php_error_docref(NULL, E_WARNING, "Failed to convert Excel date to timestamp");
+						} else {
+							php_error_docref(NULL, E_WARNING, "Failed to read cell in row " ZEND_LONG_FMT ", column " ZEND_LONG_FMT " with error '%s'", r, c, xlBookErrorMessage(book));
+						}
+						RETURN_FALSE;
+					}
+				}
+				if (all_empty && (Z_TYPE(value) != IS_STRING || Z_STRLEN(value) != 0)) {
+					all_empty = false;
+				}
+				add_next_index_zval(&row_value, &value);
 			}
-			if (UNEXPECTED(php_excel_oom_pending())) {
-				/* The queued memory-limit error ends the script. */
-				zval_ptr_dtor(&row_value);
-				zval_ptr_dtor(return_value);
-				RETURN_FALSE;
-			}
-			{
-				int read_rc = php_excel_read_cell((int) r, (int) c, &value, sheet, book, text_bobj, NULL, read_formula, &date_cache);
+		} else {
+			ZVAL_UNDEF(&row_value);
+			for (c = col_start; c <= col_end; c++) {
+				zval value;
+				int cell_type, read_rc;
+
+				if (EG(exception)) {
+					zval_ptr_dtor(&row_value);
+					zval_ptr_dtor(return_value);
+					RETURN_THROWS();
+				}
+				if (UNEXPECTED(php_excel_oom_pending())) {
+					zval_ptr_dtor(&row_value);
+					zval_ptr_dtor(return_value);
+					RETURN_FALSE;
+				}
+				cell_type = xlSheetCellType(sheet, (int) r, (int) c);
+				/* EMPTY has the template value; BLANK and formulas still
+				 * need the normal read, as do all other nonempty types. */
+				if (cell_type == CELLTYPE_EMPTY) {
+					continue;
+				}
+				ZVAL_UNDEF(&value);
+				read_rc = php_excel_read_cell_with_type(cell_type, (int) r, (int) c, &value, sheet, book, text_bobj, NULL, read_formula, &date_cache);
 				if (read_rc != 1) {
 					zval_ptr_dtor(&value);
 					zval_ptr_dtor(&row_value);
@@ -5988,15 +6032,19 @@ EXCEL_METHOD(Sheet, readRange)
 					}
 					RETURN_FALSE;
 				}
+				if (Z_TYPE(value) == IS_STRING && Z_STRLEN(value) == 0) {
+					zval_ptr_dtor(&value);
+					continue;
+				}
+				if (Z_ISUNDEF(row_value)) {
+					ZVAL_ARR(&row_value, zend_array_dup(empty_row));
+					all_empty = false;
+				}
+				zend_hash_index_update(Z_ARR(row_value), c - col_start, &value);
 			}
-			if (all_empty && (Z_TYPE(value) != IS_STRING || Z_STRLEN(value) != 0)) {
-				all_empty = false;
-			}
-			add_next_index_zval(&row_value, &value);
 		}
-		/* Empty-string rows have identical packed values; the result owns
-		 * the first such row. PHP copy-on-write keeps edits independent.
-		 * Still read every cell so formula, blank and error handling is unchanged. */
+		/* Empty rows share the template; a nonempty row owns its copy.
+		 * PHP copy-on-write keeps later edits independent. */
 		if (all_empty) {
 			if (empty_row) {
 				zval_ptr_dtor(&row_value);

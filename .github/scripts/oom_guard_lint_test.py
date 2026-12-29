@@ -62,12 +62,12 @@ def blank_comments_and_literals(src: str) -> str:
 # the repo checks: they do not use lint.iter_loops or lint.live_partial_results to
 # decide which readers exist or which arrays they build.
 EXPECTED_LIVE_BY_READER = {
-    "getAllFormats": ["return_value"],
-    "readRow": ["return_value"],
-    "readCol": ["return_value"],
-    "readRange": ["return_value", "&row_value"],
-    "readSparseRow": ["return_value"],
-    "readSparseCol": ["return_value"],
+    "getAllFormats": [["return_value"]],
+    "readRow": [["return_value"]],
+    "readCol": [["return_value"]],
+    "readRange": [["return_value", "&row_value"], ["return_value", "&row_value"]],
+    "readSparseRow": [["return_value"]],
+    "readSparseCol": [["return_value"]],
 }
 
 # A function definition header is a class method macro (EXCEL_METHOD, PHP_METHOD,
@@ -409,6 +409,17 @@ void f(void) {
         self.assertNotEqual(src, READROW_GUARDED)
         self.assertFail(run_lint(src), "missing zval_ptr_dtor(return_value)")
 
+    def test_repo_readrange_template_requires_its_own_guard(self):
+        src = REPO_EXCEL.read_text()
+        calls = functions_calling_the_guard(src)["readRange"]
+        self.assertEqual(len(calls), 2)
+        pos = calls[1]
+        mutant = src[:pos] + src[pos:].replace("php_excel_oom_pending()", "false", 1)
+        self.assertFail(
+            run_lint(mutant),
+            "loop that calls php_excel_read_cell_with_type must check php_excel_oom_pending()",
+        )
+
     def test_repo_excel_c_without_guard_frees_fails(self):
         # Drop the frees from every OOM branch of the real excel.c (the 722b3b1 mutant, all loops).
         src = REPO_EXCEL.read_text()
@@ -417,7 +428,7 @@ void f(void) {
             r"\1",
             src,
         )
-        self.assertEqual(n, len(EXPECTED_LIVE_BY_READER))
+        self.assertEqual(n, sum(map(len, EXPECTED_LIVE_BY_READER.values())))
         p = run_lint(mutant)
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         errs = [l for l in p.stdout.splitlines() if not l.startswith("::") and "must free the partial result" in l]
@@ -628,7 +639,7 @@ void f(void) {
             r"\1break;",
             src,
         )
-        self.assertEqual(n, len(EXPECTED_LIVE_BY_READER))
+        self.assertEqual(n, sum(map(len, EXPECTED_LIVE_BY_READER.values())))
         p = run_lint(mutant)
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         errs = [l for l in p.stdout.splitlines() if not l.startswith("::") and "its branch leaves by break" in l]
@@ -771,13 +782,13 @@ void f(void) {
         for text in (src, UNTERMINATED_QUOTE + src):
             found = functions_calling_the_guard(text)
             self.assertEqual(sorted(found), expected)
-            self.assertEqual([len(found[r]) for r in expected], [1] * len(expected))
+            self.assertEqual([len(found[r]) for r in expected], [len(EXPECTED_LIVE_BY_READER[r]) for r in expected])
 
     def test_repo_readers_build_their_result_with_array_init(self):
         # The lint only sees arrays made by array_init*(); a reader that builds a
         # partial result another way (RETVAL_ARR, ZVAL_ARR) would pass unchecked.
         # Each listed reader must show exactly its hand-listed live arrays, so
-        # readRange must show both return_value and &row_value.
+        # readRange must show both return_value and &row_value in each loop.
         def lint_live_by_reader(src):
             code = lint.strip_comments_and_strings(src)
             return {
@@ -785,7 +796,7 @@ void f(void) {
                 for name, calls in functions_calling_the_guard(src).items()
             }
 
-        expected = {name: [live] for name, live in EXPECTED_LIVE_BY_READER.items()}
+        expected = EXPECTED_LIVE_BY_READER
         src = REPO_EXCEL.read_text()
         self.assertEqual(lint_live_by_reader(src), expected)
         for before, after in (
