@@ -5685,53 +5685,51 @@ static int php_excel_read_cell(int row, int col, zval *val, SheetHandle sheet, B
 	return php_excel_read_cell_with_type(xlSheetCellType(sheet, row, col), row, col, val, sheet, book, book_obj, format, read_formula, date_cache);
 }
 
+/* Both read failure codes share their warning across all read entry points.
+ * Callers still free their own partial output before invoking userland error
+ * handlers, and read() clears its format out-param after this warning. */
+static void php_excel_warn_read_failure(int read_rc, zend_long row, zend_long col, BookHandle book)
+{
+	if (read_rc < 0) {
+		php_error_docref(NULL, E_WARNING, "Failed to convert Excel date to timestamp");
+	} else {
+		php_error_docref(NULL, E_WARNING, "Failed to read cell in row " ZEND_LONG_FMT ", column " ZEND_LONG_FMT " with error '%s'", row, col, xlBookErrorMessage(book));
+	}
+}
+
 /* Used-range ends are exclusive in LibXL, but explicit reads historically
  * accept lastRow()/lastCol() itself as an empty cell. Only the default -1
  * end is reduced to the last used index. An empty default range has end <
  * start so both dense and sparse readers return an empty array. */
-static inline int php_excel_validate_read_row_bounds(SheetHandle sheet, zend_long row_start, zend_long *row_end, bool allow_default_end)
+static inline int php_excel_validate_read_axis_bounds(int last, zend_long start, zend_long *end, bool allow_default_end, const char *axis)
 {
-	int lr = xlSheetLastRow(sheet);
-
-	if (row_start < 0 || row_start > lr) {
-		php_error_docref(NULL, E_WARNING, "Invalid starting row number '" ZEND_LONG_FMT "'", row_start);
+	if (start < 0 || start > last) {
+		php_error_docref(NULL, E_WARNING, "Invalid starting %s number '" ZEND_LONG_FMT "'", axis, start);
 		return 0;
 	}
-	if (allow_default_end && *row_end == -1) {
-		if (lr == 0) {
+	if (allow_default_end && *end == -1) {
+		if (last == 0) {
 			/* Empty used range: leave end < start so callers build empty arrays. */
-			*row_end = row_start - 1;
+			*end = start - 1;
 			return 1;
 		}
-		*row_end = lr - 1;
+		*end = last - 1;
 	}
-	if (*row_end < row_start || *row_end > lr) {
-		php_error_docref(NULL, E_WARNING, "Invalid ending row number '" ZEND_LONG_FMT "'", *row_end);
+	if (*end < start || *end > last) {
+		php_error_docref(NULL, E_WARNING, "Invalid ending %s number '" ZEND_LONG_FMT "'", axis, *end);
 		return 0;
 	}
 	return 1;
 }
 
+static inline int php_excel_validate_read_row_bounds(SheetHandle sheet, zend_long row_start, zend_long *row_end, bool allow_default_end)
+{
+	return php_excel_validate_read_axis_bounds(xlSheetLastRow(sheet), row_start, row_end, allow_default_end, "row");
+}
+
 static inline int php_excel_validate_read_col_bounds(SheetHandle sheet, zend_long col_start, zend_long *col_end, bool allow_default_end)
 {
-	int lc = xlSheetLastCol(sheet);
-
-	if (col_start < 0 || col_start > lc) {
-		php_error_docref(NULL, E_WARNING, "Invalid starting column number '" ZEND_LONG_FMT "'", col_start);
-		return 0;
-	}
-	if (allow_default_end && *col_end == -1) {
-		if (lc == 0) {
-			*col_end = col_start - 1;
-			return 1;
-		}
-		*col_end = lc - 1;
-	}
-	if (*col_end < col_start || *col_end > lc) {
-		php_error_docref(NULL, E_WARNING, "Invalid ending column number '" ZEND_LONG_FMT "'", *col_end);
-		return 0;
-	}
-	return 1;
+	return php_excel_validate_read_axis_bounds(xlSheetLastCol(sheet), col_start, col_end, allow_default_end, "column");
 }
 
 EXCEL_METHOD(Sheet, readRow)
@@ -5792,11 +5790,7 @@ EXCEL_METHOD(Sheet, readRow)
 			if (read_rc != 1) {
 				zval_ptr_dtor(&value);
 				zval_ptr_dtor(return_value);
-				if (read_rc < 0) {
-					php_error_docref(NULL, E_WARNING, "Failed to convert Excel date to timestamp");
-				} else {
-					php_error_docref(NULL, E_WARNING, "Failed to read cell in row " ZEND_LONG_FMT ", column %d with error '%s'", row, lc, xlBookErrorMessage(book));
-				}
+				php_excel_warn_read_failure(read_rc, row, lc, book);
 				RETURN_FALSE;
 			}
 		}
@@ -5864,11 +5858,7 @@ EXCEL_METHOD(Sheet, readCol)
 			if (read_rc != 1) {
 				zval_ptr_dtor(&value);
 				zval_ptr_dtor(return_value);
-				if (read_rc < 0) {
-					php_error_docref(NULL, E_WARNING, "Failed to convert Excel date to timestamp");
-				} else {
-					php_error_docref(NULL, E_WARNING, "Failed to read cell in row %d, column " ZEND_LONG_FMT " with error '%s'", lc, col, xlBookErrorMessage(book));
-				}
+				php_excel_warn_read_failure(read_rc, lc, col, book);
 				RETURN_FALSE;
 			}
 		}
@@ -5984,11 +5974,7 @@ EXCEL_METHOD(Sheet, readRange)
 						zval_ptr_dtor(&value);
 						zval_ptr_dtor(&row_value);
 						zval_ptr_dtor(return_value);
-						if (read_rc < 0) {
-							php_error_docref(NULL, E_WARNING, "Failed to convert Excel date to timestamp");
-						} else {
-							php_error_docref(NULL, E_WARNING, "Failed to read cell in row " ZEND_LONG_FMT ", column " ZEND_LONG_FMT " with error '%s'", r, c, xlBookErrorMessage(book));
-						}
+						php_excel_warn_read_failure(read_rc, r, c, book);
 						RETURN_FALSE;
 					}
 				}
@@ -6025,11 +6011,7 @@ EXCEL_METHOD(Sheet, readRange)
 					zval_ptr_dtor(&value);
 					zval_ptr_dtor(&row_value);
 					zval_ptr_dtor(return_value);
-					if (read_rc < 0) {
-						php_error_docref(NULL, E_WARNING, "Failed to convert Excel date to timestamp");
-					} else {
-						php_error_docref(NULL, E_WARNING, "Failed to read cell in row " ZEND_LONG_FMT ", column " ZEND_LONG_FMT " with error '%s'", r, c, xlBookErrorMessage(book));
-					}
+					php_excel_warn_read_failure(read_rc, r, c, book);
 					RETURN_FALSE;
 				}
 				if (Z_TYPE(value) == IS_STRING && Z_STRLEN(value) == 0) {
@@ -6147,11 +6129,7 @@ EXCEL_METHOD(Sheet, readSparseRow)
 			if (read_rc != 1) {
 				zval_ptr_dtor(&value);
 				zval_ptr_dtor(return_value);
-				if (read_rc < 0) {
-					php_error_docref(NULL, E_WARNING, "Failed to convert Excel date to timestamp");
-				} else {
-					php_error_docref(NULL, E_WARNING, "Failed to read cell in row " ZEND_LONG_FMT ", column " ZEND_LONG_FMT " with error '%s'", row, c, xlBookErrorMessage(book));
-				}
+				php_excel_warn_read_failure(read_rc, row, c, book);
 				RETURN_FALSE;
 			}
 		}
@@ -6227,11 +6205,7 @@ EXCEL_METHOD(Sheet, readSparseCol)
 			if (read_rc != 1) {
 				zval_ptr_dtor(&value);
 				zval_ptr_dtor(return_value);
-				if (read_rc < 0) {
-					php_error_docref(NULL, E_WARNING, "Failed to convert Excel date to timestamp");
-				} else {
-					php_error_docref(NULL, E_WARNING, "Failed to read cell in row " ZEND_LONG_FMT ", column " ZEND_LONG_FMT " with error '%s'", r, col, xlBookErrorMessage(book));
-				}
+				php_excel_warn_read_failure(read_rc, r, col, book);
 				RETURN_FALSE;
 			}
 		}
@@ -6274,11 +6248,7 @@ EXCEL_METHOD(Sheet, read)
 	{
 		int read_rc = php_excel_read_cell(row, col, return_value, sheet, book, book_obj, oformat ? &format : NULL, read_formula, NULL);
 		if (read_rc != 1) {
-			if (read_rc < 0) {
-				php_error_docref(NULL, E_WARNING, "Failed to convert Excel date to timestamp");
-			} else {
-				php_error_docref(NULL, E_WARNING, "Failed to read cell in row " ZEND_LONG_FMT ", column " ZEND_LONG_FMT " with error '%s'", row, col, xlBookErrorMessage(book));
-			}
+			php_excel_warn_read_failure(read_rc, row, col, book);
 			/* Clear the out-param last: it can run a userland destructor, so
 			 * no native work (including xlBookErrorMessage above) may follow. */
 			if (oformat) {
