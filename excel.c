@@ -6727,20 +6727,21 @@ EXCEL_METHOD(Sheet, write)
 }
 /* }}} */
 
-EXCEL_METHOD(Sheet, writeRow)
+/* Row and column writes share validation and cache lifetime; only the
+ * advancing coordinate and its diagnostics differ. */
+static void php_excel_write_axis(INTERNAL_FUNCTION_PARAMETERS, bool by_row)
 {
 	zval *object = ZEND_THIS;
 	SheetHandle sheet;
 	BookHandle book;
 	FormatHandle format = NULL;
-	zend_long row, col = 0;
+	zend_long fixed, start = 0;
 	zval *oformat = NULL;
 	zval *data;
 	zval *element;
-	zend_long i;
 	zend_long dtype = -1;
 
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "la|lO!l", &row, &data, &col, &oformat, excel_ce_format, &dtype) == FAILURE) {
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "la|lO!l", &fixed, &data, &start, &oformat, excel_ce_format, &dtype) == FAILURE) {
 		RETURN_FALSE;
 	}
 
@@ -6748,178 +6749,92 @@ EXCEL_METHOD(Sheet, writeRow)
 		RETURN_FALSE;
 	}
 
-	/* One-shot book resolve for coordinate limits, generation check, and write. */
-	{
-		excel_book_object *book_obj;
-		excel_sheet_object *sheet_obj;
-		zend_ulong count;
+	excel_book_object *book_obj = php_excel_resolve_book_obj(object);
+	zend_long row = by_row ? fixed : start;
+	zend_long col = by_row ? start : fixed;
+	EXCEL_VALIDATE_ROW_COL_PR(row, col, book_obj);
 
-		book_obj = php_excel_resolve_book_obj(object);
-		EXCEL_VALIDATE_ROW_COL_PR(row, col, book_obj);
-
-		count = zend_array_count(Z_ARRVAL_P(data));
-		{
-			zend_long _maxc = (book_obj && book_obj->is_xlsx) ? EXCEL_MAX_COL_XLSX : EXCEL_MAX_COL_XLS;
-			if (count > (zend_ulong)(_maxc - col + 1)) {
-				php_error_docref(NULL, E_WARNING,
-					"writeRow would overflow column range: start=" ZEND_LONG_FMT
-					", count=" ZEND_ULONG_FMT, col, count);
-				RETURN_FALSE;
-			}
-		}
-
-		sheet_obj = Z_EXCEL_SHEET_OBJ_P(object);
-		sheet = sheet_obj->sheet;
-		book = sheet_obj->book;
-		if (!sheet) {
-			php_error_docref(NULL, E_WARNING, "The sheet wasn't initialized");
-			RETURN_FALSE;
-		}
-		CHECK_BOOK_AND_SHEET_GENERATION_PR(sheet_obj, book_obj);
-
-		if (oformat) {
-			FORMAT_FROM_OBJECT(format, oformat);
-			EXCEL_REQUIRE_SAME_BOOK(oformat, object);
-		}
-
-		/* No callbacks run between date validation and commit. Never keep
-		 * the packed timestamp after this call or across books/timezones. */
-		php_excel_write_date_cache date_cache = {0};
-		php_excel_numeric_string_cache numeric_storage;
-		php_excel_numeric_string_cache *numeric_cache = NULL;
-		if (dtype == PHP_EXCEL_NUMERIC_STRING) {
-			memset(&numeric_storage, 0, sizeof(numeric_storage));
-			numeric_cache = &numeric_storage;
-		}
-		i = col;
-
-		{
-			zend_long scan_col = col;
-			zend_string *validated_strings[2] = {NULL, NULL};
-			ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(data), element) {
-				const char *rejection;
-				if (EG(exception)) {
-					RETURN_THROWS();
-				}
-				rejection = php_excel_cell_value_rejection(book_obj, book, element, dtype, validated_strings, &date_cache, numeric_cache);
-				if (rejection) {
-					php_error_docref(NULL, E_WARNING, "writeRow: value for column " ZEND_LONG_FMT " cannot be written: %s; no cells were modified", scan_col, rejection);
-					RETURN_FALSE;
-				}
-				scan_col++;
-			} ZEND_HASH_FOREACH_END();
-		}
-
-		ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(data), element) {
-			if (EG(exception)) {
-				RETURN_THROWS();
-			}
-			/* Pre-scan above proved every element committable; skip re-validation. */
-			if (!php_excel_write_cell_impl(sheet, book_obj, row, i++, element, (oformat ? format : 0), dtype, true, &date_cache, numeric_cache)) {
-				php_error_docref(NULL, E_WARNING, "Failed to write cell in row " ZEND_LONG_FMT ", column " ZEND_LONG_FMT " with error '%s'", row, i-1, xlBookErrorMessage(book));
-				RETURN_FALSE;
-			}
-		} ZEND_HASH_FOREACH_END();
+	zend_long max_row, max_col;
+	php_excel_book_coord_limits(book_obj, &max_row, &max_col);
+	zend_long max = by_row ? max_col : max_row;
+	zend_ulong count = zend_array_count(Z_ARRVAL_P(data));
+	const char *method = by_row ? "writeRow" : "writeCol";
+	const char *axis = by_row ? "column" : "row";
+	if (count > (zend_ulong)(max - start + 1)) {
+		php_error_docref(NULL, E_WARNING,
+			"%s would overflow %s range: start=" ZEND_LONG_FMT ", count=" ZEND_ULONG_FMT,
+			method, axis, start, count);
+		RETURN_FALSE;
 	}
 
+	excel_sheet_object *sheet_obj = Z_EXCEL_SHEET_OBJ_P(object);
+	sheet = sheet_obj->sheet;
+	book = sheet_obj->book;
+	if (!sheet) {
+		php_error_docref(NULL, E_WARNING, "The sheet wasn't initialized");
+		RETURN_FALSE;
+	}
+	CHECK_BOOK_AND_SHEET_GENERATION_PR(sheet_obj, book_obj);
+
+	if (oformat) {
+		FORMAT_FROM_OBJECT(format, oformat);
+		EXCEL_REQUIRE_SAME_BOOK(oformat, object);
+	}
+
+	/* No callbacks run between date validation and commit. Never keep
+	 * the packed timestamp after this call or across books/timezones. */
+	php_excel_write_date_cache date_cache = {0};
+	php_excel_numeric_string_cache numeric_storage;
+	php_excel_numeric_string_cache *numeric_cache = NULL;
+	if (dtype == PHP_EXCEL_NUMERIC_STRING) {
+		memset(&numeric_storage, 0, sizeof(numeric_storage));
+		numeric_cache = &numeric_storage;
+	}
+
+	zend_long scan = start;
+	zend_string *validated_strings[2] = {NULL, NULL};
+	ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(data), element) {
+		const char *rejection;
+		if (EG(exception)) {
+			RETURN_THROWS();
+		}
+		rejection = php_excel_cell_value_rejection(book_obj, book, element, dtype, validated_strings, &date_cache, numeric_cache);
+		if (rejection) {
+			php_error_docref(NULL, E_WARNING, "%s: value for %s " ZEND_LONG_FMT " cannot be written: %s; no cells were modified",
+				method, axis, scan, rejection);
+			RETURN_FALSE;
+		}
+		scan++;
+	} ZEND_HASH_FOREACH_END();
+
+	ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(data), element) {
+		if (EG(exception)) {
+			RETURN_THROWS();
+		}
+		/* Pre-scan above proved every element committable; skip re-validation. */
+		if (!php_excel_write_cell_impl(sheet, book_obj, row, col, element, (oformat ? format : 0), dtype, true, &date_cache, numeric_cache)) {
+			php_error_docref(NULL, E_WARNING, "Failed to write cell in row " ZEND_LONG_FMT ", column " ZEND_LONG_FMT " with error '%s'", row, col, xlBookErrorMessage(book));
+			RETURN_FALSE;
+		}
+		if (by_row) {
+			col++;
+		} else {
+			row++;
+		}
+	} ZEND_HASH_FOREACH_END();
+
 	RETURN_TRUE;
+}
+
+EXCEL_METHOD(Sheet, writeRow)
+{
+	php_excel_write_axis(INTERNAL_FUNCTION_PARAM_PASSTHRU, true);
 }
 /* }}} */
 
 EXCEL_METHOD(Sheet, writeCol)
 {
-	zval *object = ZEND_THIS;
-	SheetHandle sheet;
-	BookHandle book;
-	FormatHandle format = NULL;
-	zend_long row = 0, col;
-	zval *oformat = NULL;
-	zval *data;
-	zval *element;
-	zend_long i;
-	zend_long dtype = -1;
-
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "la|lO!l", &col, &data, &row, &oformat, excel_ce_format, &dtype) == FAILURE) {
-		RETURN_FALSE;
-	}
-
-	if (!php_excel_valid_data_type(dtype)) {
-		RETURN_FALSE;
-	}
-
-	{
-		excel_book_object *book_obj;
-		excel_sheet_object *sheet_obj;
-		zend_ulong count;
-
-		book_obj = php_excel_resolve_book_obj(object);
-		EXCEL_VALIDATE_ROW_COL_PR(row, col, book_obj);
-
-		count = zend_array_count(Z_ARRVAL_P(data));
-		{
-			zend_long _maxr = (book_obj && book_obj->is_xlsx) ? EXCEL_MAX_ROW_XLSX : EXCEL_MAX_ROW_XLS;
-			if (count > (zend_ulong)(_maxr - row + 1)) {
-				php_error_docref(NULL, E_WARNING,
-					"writeCol would overflow row range: start=" ZEND_LONG_FMT
-					", count=" ZEND_ULONG_FMT, row, count);
-				RETURN_FALSE;
-			}
-		}
-
-		sheet_obj = Z_EXCEL_SHEET_OBJ_P(object);
-		sheet = sheet_obj->sheet;
-		book = sheet_obj->book;
-		if (!sheet) {
-			php_error_docref(NULL, E_WARNING, "The sheet wasn't initialized");
-			RETURN_FALSE;
-		}
-		CHECK_BOOK_AND_SHEET_GENERATION_PR(sheet_obj, book_obj);
-
-		if (oformat) {
-			FORMAT_FROM_OBJECT(format, oformat);
-			EXCEL_REQUIRE_SAME_BOOK(oformat, object);
-		}
-
-		/* Reuse packed timestamps between validation and commit. */
-		php_excel_write_date_cache date_cache = {0};
-		php_excel_numeric_string_cache numeric_storage;
-		php_excel_numeric_string_cache *numeric_cache = NULL;
-		if (dtype == PHP_EXCEL_NUMERIC_STRING) {
-			memset(&numeric_storage, 0, sizeof(numeric_storage));
-			numeric_cache = &numeric_storage;
-		}
-		i = row;
-
-		{
-			zend_long scan_row = row;
-			zend_string *validated_strings[2] = {NULL, NULL};
-			ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(data), element) {
-				const char *rejection;
-				if (EG(exception)) {
-					RETURN_THROWS();
-				}
-				rejection = php_excel_cell_value_rejection(book_obj, book, element, dtype, validated_strings, &date_cache, numeric_cache);
-				if (rejection) {
-					php_error_docref(NULL, E_WARNING, "writeCol: value for row " ZEND_LONG_FMT " cannot be written: %s; no cells were modified", scan_row, rejection);
-					RETURN_FALSE;
-				}
-				scan_row++;
-			} ZEND_HASH_FOREACH_END();
-		}
-
-		ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(data), element) {
-			if (EG(exception)) {
-				RETURN_THROWS();
-			}
-			/* Pre-scan above proved every element committable; skip re-validation. */
-			if (!php_excel_write_cell_impl(sheet, book_obj, i++, col, element, oformat ? format : 0, dtype, true, &date_cache, numeric_cache)) {
-				php_error_docref(NULL, E_WARNING, "Failed to write cell in row " ZEND_LONG_FMT ", column " ZEND_LONG_FMT " with error '%s'", i-1, col, xlBookErrorMessage(book));
-				RETURN_FALSE;
-			}
-		} ZEND_HASH_FOREACH_END();
-	}
-
-	RETURN_TRUE;
+	php_excel_write_axis(INTERNAL_FUNCTION_PARAM_PASSTHRU, false);
 }
 /* }}} */
 
