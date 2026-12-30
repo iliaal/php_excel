@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Performance
+- `AS_DATE` writes through `writeRow()` and `writeCol()` reuse packed
+  whole-second timestamps matching one of the last sixteen successful cache
+  misses during preflight and commit of the same call (previously eight).
+  Writing 144 generated two-week shift assignments cycling fourteen timestamps
+  through `writeCol()` took 52.53 instead of 151.05 µs in XLSX (65.2% less CPU
+  time) and 50.90 instead of 132.01 µs in XLS (61.4% less), on PHP 8.4.28,
+  LibXL 5.3.0, AMD EPYC 9V74 Linux x86-64 (medians of seven alternating
+  process pairs). LibXL 4.6.0 and row writes also improved. Two-, eight-,
+  seventeen- and unique-date and ordinary text/number controls had overlapping
+  timing ranges; some control medians were slower. Stored serials and rejection
+  behavior are unchanged.
 - Bulk sheet readers retain the two most recently used distinct 2–31-byte
   cell texts or formula sources in each of the 32 short-text cache buckets.
   Reading 220 XLS/XLSX shipment statuses cycling 22 status names with
