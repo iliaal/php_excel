@@ -36,9 +36,17 @@ foreach ([false, true] as $xlsx) {
                             || $sheet->$reader(2, 2, $last, false) !== $expected) {
                             throw new RuntimeException("timestamp mismatch: $zone/$distinct/$axis");
                         }
-                        // A rejected value after a full set of valid timestamps
-                        // must leave the existing cells untouched.
-                        $bad = [...$dates, $badValue];
+                        // Every proposed timestamp differs from the stored
+                        // prefix, so even writing just the first cell before
+                        // rejection must be detected in every cache-size case.
+                        $proposed = array_map(static fn($date) => $date + 30 * 86400, $dates);
+                        $proposedSerials = array_map(static fn($date) => $book->packDate($date), $proposed);
+                        foreach ($proposedSerials as $i => $serial) {
+                            if ($serial === false || $serial === $expected[$i]) {
+                                throw new RuntimeException("unchanged rejection sentinel: $zone/$distinct/$axis/$i");
+                            }
+                        }
+                        $bad = [...$proposed, $badValue];
                         set_error_handler(static fn() => true);
                         $ok = $sheet->$writer(2, $bad, 2, $format, ExcelFormat::AS_DATE);
                         restore_error_handler();
