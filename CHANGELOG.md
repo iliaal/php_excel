@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Performance
+- Dense `readRange()` reads can reuse the four most recently used distinct
+  nonempty rows instead of two, when scalar cells have identical values and
+  any strings already share storage. A generated 96-row shipment dispatch
+  table cycling three/four status rows used 3,680/3,960 instead of
+  23,552/23,616 bytes of incremental peak PHP memory (84.4%/83.2% less,
+  XLS and XLSX, PHP 8.4.28, LibXL 4.6.0/5.3.0, AMD EPYC 9V74 Linux x86-64).
+  One-, two-, grouped-, five-template and unique-row controls had unchanged
+  peak memory. CPU timings were noisy with some slower medians, including
+  four-template XLS on LibXL 4.6.0; no speed improvement claimed. Cell values,
+  independent edits and failure behavior are unchanged.
 - `AS_DATE` writes through `writeRow()` and `writeCol()` reuse packed
   whole-second timestamps matching one of the last sixteen successful cache
   misses during preflight and commit of the same call (previously eight).

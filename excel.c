@@ -5923,8 +5923,7 @@ EXCEL_METHOD(Sheet, readRange)
 	bool read_formula = 1;
 	php_excel_read_date_cache date_cache = {0};
 	zend_array *empty_row = NULL;
-	zend_array *previous_nonempty = NULL;
-	zend_array *older_nonempty = NULL;
+	zend_array *recent_nonempty[4] = {NULL};
 
 	if (zend_parse_parameters(ZEND_NUM_ARGS(), "llll|b", &row_start, &row_end, &col_start, &col_end, &read_formula) == FAILURE) {
 		RETURN_FALSE;
@@ -6036,26 +6035,23 @@ EXCEL_METHOD(Sheet, readRange)
 				empty_row = Z_ARR(row_value);
 			}
 		} else {
-			/* Borrow the two most recently used distinct nonempty rows
-			 * from the result. This also covers alternating row templates. */
-			zend_array *match = NULL;
-			if (previous_nonempty
-					&& php_excel_read_rows_identical(previous_nonempty, Z_ARR(row_value), col_count)) {
-				match = previous_nonempty;
-			} else if (older_nonempty
-					&& php_excel_read_rows_identical(older_nonempty, Z_ARR(row_value), col_count)) {
-				match = older_nonempty;
-				older_nonempty = previous_nonempty;
-				previous_nonempty = match;
-			} else {
-				older_nonempty = previous_nonempty;
-				previous_nonempty = Z_ARR(row_value);
+			/* Borrow the four most recently used distinct nonempty rows
+			 * from the result; every hit retains the original cell storage. */
+			unsigned int i = 0;
+			while (i < 4 && recent_nonempty[i]
+					&& !php_excel_read_rows_identical(recent_nonempty[i], Z_ARR(row_value), col_count)) {
+				i++;
+			}
+			zend_array *match = i < 4 ? recent_nonempty[i] : NULL;
+			for (unsigned int j = i < 4 ? i : 3; j > 0; j--) {
+				recent_nonempty[j] = recent_nonempty[j - 1];
 			}
 			if (match) {
 				zval_ptr_dtor(&row_value);
 				GC_ADDREF(match);
 				ZVAL_ARR(&row_value, match);
 			}
+			recent_nonempty[0] = Z_ARR(row_value);
 		}
 		add_next_index_zval(return_value, &row_value);
 	}
