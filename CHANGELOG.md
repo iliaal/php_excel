@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Performance
+- Bulk sheet reads cache the last thirty-two successful distinct date serial
+  conversions per call (previously sixteen), without changing timezone or
+  workbook date-system handling. Reading 144 generated March dispatch
+  appointments cycling 31 dates with `readCol()` used 67–69% less CPU in XLS
+  and 45–55% less in XLSX (median paired reductions, PHP 8.4.28, LibXL
+  4.6.0/5.3.0, AMD EPYC 9V74 Linux x86-64). The 21-, 28- and 32-date cycles
+  also improved; one-, two-, sixteen-, thirty-three- and unique-date and
+  numeric controls were noisy, with some slower medians. Values, failure
+  behavior and incremental peak PHP heap are unchanged.
 - Dense `readRange()` reads can reuse the four most recently used distinct
   nonempty rows instead of two, when scalar cells have identical values and
   any strings already share storage. A generated 96-row shipment dispatch

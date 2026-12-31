@@ -5502,7 +5502,7 @@ typedef struct {
 #define PHP_EXCEL_LONG_TEXT_CACHE_SIZE 16
 
 /* Power-of-two ring of successful date conversion misses in each bulk read. */
-#define PHP_EXCEL_READ_DATE_CACHE_SIZE 16
+#define PHP_EXCEL_READ_DATE_CACHE_SIZE 32
 typedef struct {
 	/* Borrowed from earlier result cells: keep the last sixteen long-text misses. */
 	zend_string *long_text[PHP_EXCEL_LONG_TEXT_CACHE_SIZE];
