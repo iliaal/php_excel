@@ -32,7 +32,10 @@ jobs:
         uses: php/php-windows-builder/extension-matrix@227d3cb94e4fd9e9ab9459020df2394ee9a00eb4 # 1.10.0
         with:
           extension-url: ${{ github.event.repository.html_url }}
-          php-version-list: '8.1, 8.2, 8.3, 8.4, 8.5, 8.6'
+          # Pull requests build one PHP version per Visual Studio toolset, x64 only.
+          # A push to master builds everything a release ships.
+          php-version-list: ${{ github.event_name == 'pull_request' && '8.2, 8.4, 8.6' || '8.1, 8.2, 8.3, 8.4, 8.5, 8.6' }}
+          arch-list: ${{ github.event_name == 'pull_request' && 'x64' || 'x64, x86' }}
 
   windows-build:
     name: Build ${{ matrix.php-version }} ${{ matrix.arch }} ${{ matrix.ts }}
