@@ -1905,10 +1905,25 @@ static bool php_excel_load_progress_end(php_excel_load_progress *progress, BookH
 		RETURN_FALSE; \
 	}
 
+/* Engines that define ZEND_HAS_OOM() (PHP 8.2.35+, 8.3.36+, 8.4.27+, 8.5.12+
+ * and 8.6) let the allocation that crosses memory_limit succeed and raise the
+ * error once the internal call returns. A read loop that keeps allocating
+ * after that reaches the hard limit (twice memory_limit by default), where the
+ * engine ends the process with _exit() and no shutdown. */
+static zend_always_inline bool php_excel_oom_pending(void)
+{
+#ifdef ZEND_HAS_OOM
+	return ZEND_HAS_OOM();
+#else
+	return false;
+#endif
+}
+
 typedef enum {
 	PHP_EXCEL_STREAM_READ_OK,
 	PHP_EXCEL_STREAM_READ_ERROR,
-	PHP_EXCEL_STREAM_READ_TOO_LARGE
+	PHP_EXCEL_STREAM_READ_TOO_LARGE,
+	PHP_EXCEL_STREAM_READ_OOM
 } php_excel_stream_read_status;
 
 static zend_object *php_excel_suspend_exception(void)
@@ -2013,6 +2028,13 @@ static zend_string *php_excel_stream_read_all(php_stream *stream, php_excel_stre
 			break;
 		}
 		smart_str_appendl(&contents, buffer, (size_t) read_len);
+		if (UNEXPECTED(php_excel_oom_pending())) {
+			/* Release the oversized allocation before invoking stream cleanup. */
+			smart_str_free(&contents);
+			*status = PHP_EXCEL_STREAM_READ_OOM;
+			(void) php_excel_stream_close_preserving_exception(stream);
+			return NULL;
+		}
 		total += (size_t) read_len;
 	}
 
@@ -2359,20 +2381,6 @@ static zend_always_inline bool php_excel_validate_scope(zend_long arg)
 #define EXCEL_MAX_COL_XLS  255
 #define PHP_EXCEL_MAX_RANGE_CELLS 1048576
 
-/* Engines that define ZEND_HAS_OOM() (PHP 8.2.35+, 8.3.36+, 8.4.27+, 8.5.12+
- * and 8.6) let the allocation that crosses memory_limit succeed and raise the
- * error once the internal call returns. A read loop that keeps allocating
- * after that reaches the hard limit (twice memory_limit by default), where the
- * engine ends the process with _exit() and no shutdown. */
-static zend_always_inline bool php_excel_oom_pending(void)
-{
-#ifdef ZEND_HAS_OOM
-	return ZEND_HAS_OOM();
-#else
-	return false;
-#endif
-}
-
 /* Unresolvable parent falls back to XLS limits. */
 static zend_always_inline void php_excel_book_coord_limits(
 	excel_book_object *vb, zend_long *maxr, zend_long *maxc)
@@ -2667,6 +2675,9 @@ load_through_stream:
 	if (EG(exception)) {
 		RETURN_THROWS();
 	}
+	if (stream_status == PHP_EXCEL_STREAM_READ_OOM) {
+		RETURN_FALSE;
+	}
 	if (stream_status == PHP_EXCEL_STREAM_READ_TOO_LARGE) {
 		php_error_docref(NULL, E_WARNING, "Source file too large");
 		RETURN_FALSE;
@@ -2821,6 +2832,9 @@ load_through_stream:
 	contents = php_excel_stream_read_all(stream, &stream_status);
 	if (EG(exception)) {
 		RETURN_THROWS();
+	}
+	if (stream_status == PHP_EXCEL_STREAM_READ_OOM) {
+		RETURN_FALSE;
 	}
 	if (stream_status == PHP_EXCEL_STREAM_READ_TOO_LARGE) {
 		php_error_docref(NULL, E_WARNING, "Source file too large");
@@ -4289,6 +4303,9 @@ static void php_excel_add_picture(INTERNAL_FUNCTION_PARAMETERS, int mode) /* {{{
 		if (EG(exception)) {
 			RETURN_THROWS();
 		}
+		if (stream_status == PHP_EXCEL_STREAM_READ_OOM) {
+			RETURN_FALSE;
+		}
 		if (stream_status == PHP_EXCEL_STREAM_READ_TOO_LARGE) {
 			php_error_docref(NULL, E_WARNING, "Source file too large");
 			RETURN_FALSE;
@@ -4518,6 +4535,9 @@ EXCEL_METHOD(Book, loadInfo)
 	contents = php_excel_stream_read_all(stream, &stream_status);
 	if (EG(exception)) {
 		RETURN_THROWS();
+	}
+	if (stream_status == PHP_EXCEL_STREAM_READ_OOM) {
+		RETURN_FALSE;
 	}
 	if (stream_status == PHP_EXCEL_STREAM_READ_TOO_LARGE) {
 		php_error_docref(NULL, E_WARNING, "Source file too large");
