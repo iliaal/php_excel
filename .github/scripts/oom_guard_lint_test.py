@@ -57,7 +57,7 @@ def blank_comments_and_literals(src: str) -> str:
     return "".join(out)
 
 
-# The guarded enumeration/read loops of excel.c and the partial results each
+# The guarded enumeration/read loops and native buffer copy of excel.c, and the partial results each
 # php_excel_oom_pending() check has live, listed by hand. This is the independent reference for
 # the repo checks: they do not use lint.iter_loops or lint.live_partial_results to
 # decide which readers exist or which arrays they build.
@@ -65,6 +65,9 @@ EXPECTED_LIVE_BY_READER = {
     # The stream reader owns a smart_str rather than a zval array; its cleanup
     # is exercised by 327_stream_read_memory_limit.phpt.
     "php_excel_stream_read_all": [[]],
+    # Copy owns a zend_string rather than a zval array; 328_native_buffer_deferred_oom.phpt
+    # checks that a pending fatal leaves the save destination unchanged.
+    "php_excel_copy_native_buffer": [[]],
     "getAllFormats": [["return_value"]],
     "readRow": [["return_value"]],
     "readCol": [["return_value"]],
