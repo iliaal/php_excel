@@ -34,7 +34,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@e8d43d139fbfbe401c32ef3a3a32e14075f20122 # main # zizmor: ignore[stale-action-refs,ref-version-mismatch]
+        uses: shivammathur/setup-php@139ba38ce618c2fcadb5d47ff23e501cff98ed19 # main # zizmor: ignore[stale-action-refs,ref-version-mismatch]
         with:
           php-version: '8.7'
           tools: phpize, php-config
