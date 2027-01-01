@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Stream-based workbook, partial workbook, metadata and picture reads stop and close the source when PHP reports a pending memory-limit error, rather than continuing to allocate until the process exits without running shutdown functions. This affects deferred-OOM PHP engines; `loadInfo()` stream support requires LibXL 5.0.1+.
+
 ### Performance
 - Bulk sheet reads cache the last thirty-two successful distinct date serial
   conversions per call (previously sixteen), without changing timezone or

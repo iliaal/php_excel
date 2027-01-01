@@ -62,6 +62,9 @@ def blank_comments_and_literals(src: str) -> str:
 # the repo checks: they do not use lint.iter_loops or lint.live_partial_results to
 # decide which readers exist or which arrays they build.
 EXPECTED_LIVE_BY_READER = {
+    # The stream reader owns a smart_str rather than a zval array; its cleanup
+    # is exercised by 327_stream_read_memory_limit.phpt.
+    "php_excel_stream_read_all": [[]],
     "getAllFormats": [["return_value"]],
     "readRow": [["return_value"]],
     "readCol": [["return_value"]],
@@ -428,7 +431,7 @@ void f(void) {
             r"\1",
             src,
         )
-        self.assertEqual(n, sum(map(len, EXPECTED_LIVE_BY_READER.values())))
+        self.assertEqual(n, sum(bool(arrays) for guards in EXPECTED_LIVE_BY_READER.values() for arrays in guards))
         p = run_lint(mutant)
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         errs = [l for l in p.stdout.splitlines() if not l.startswith("::") and "must free the partial result" in l]
@@ -639,7 +642,7 @@ void f(void) {
             r"\1break;",
             src,
         )
-        self.assertEqual(n, sum(map(len, EXPECTED_LIVE_BY_READER.values())))
+        self.assertEqual(n, sum(bool(arrays) for guards in EXPECTED_LIVE_BY_READER.values() for arrays in guards))
         p = run_lint(mutant)
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         errs = [l for l in p.stdout.splitlines() if not l.startswith("::") and "its branch leaves by break" in l]
