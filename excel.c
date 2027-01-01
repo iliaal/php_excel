@@ -3094,25 +3094,35 @@ static void php_excel_save_to_local(INTERNAL_FUNCTION_PARAMETERS, zval *object, 
 	RETURN_TRUE;
 }
 
-/* Materialize the workbook with SaveRaw and copy the libxl-owned buffer into
- * a PHP string. The borrow guard brackets only the memcpy so a GC-driven
- * load/clear cannot free the buffer mid-copy. Returns NULL (with warning)
- * when libxl cannot produce the image. */
+/* The borrow guard brackets only the copy so a GC-driven load/clear cannot
+ * free LibXL's buffer mid-copy. Do not allocate output wrappers or open a
+ * destination after the copy queued a memory-limit error. */
+static zend_string *php_excel_copy_native_buffer(excel_book_object *book_obj, const char *contents, unsigned int len)
+{
+	zend_string *owned;
+
+	book_obj->native_buffer_borrowed = true;
+	owned = (contents && len) ? zend_string_init(contents, len, 0) : ZSTR_EMPTY_ALLOC();
+	book_obj->native_buffer_borrowed = false;
+	if (UNEXPECTED(php_excel_oom_pending())) {
+		zend_string_release(owned);
+		return NULL;
+	}
+	return owned;
+}
+
+/* Materialize the workbook with SaveRaw and copy the LibXL-owned buffer.
+ * NULL means the native save failed (with warning), or Zend queued OOM. */
 static zend_string *php_excel_save_raw(BookHandle book, zval *object)
 {
 	unsigned int len = 0;
 	char *contents = NULL;
-	excel_book_object *book_obj = Z_EXCEL_BOOK_OBJ_P(object);
-	zend_string *owned;
 
 	if (!xlBookSaveRaw(book, (const char **) &contents, &len)) {
 		php_error_docref(NULL, E_WARNING, "Failed to save workbook: %s", xlBookErrorMessage(book));
 		return NULL;
 	}
-	book_obj->native_buffer_borrowed = true;
-	owned = (contents && len) ? zend_string_init(contents, len, 0) : ZSTR_EMPTY_ALLOC();
-	book_obj->native_buffer_borrowed = false;
-	return owned;
+	return php_excel_copy_native_buffer(Z_EXCEL_BOOK_OBJ_P(object), contents, len);
 }
 
 /* Stream out an already-materialized workbook. Takes ownership of
@@ -8326,12 +8336,11 @@ EXCEL_METHOD(Book, getPicture)
 
 	{
 		excel_book_object *book_obj = Z_EXCEL_BOOK_OBJ_P(object);
-		zend_string *owned;
+		zend_string *owned = php_excel_copy_native_buffer(book_obj, buf, buf_len);
 
-		book_obj->native_buffer_borrowed = true;
-		owned = (buf && buf_len) ? zend_string_init(buf, buf_len, 0) : ZSTR_EMPTY_ALLOC();
-		book_obj->native_buffer_borrowed = false;
-
+		if (!owned) {
+			RETURN_FALSE;
+		}
 		array_init(return_value);
 		add_assoc_str(return_value, "data", owned);
 		add_assoc_long(return_value, "type", type);

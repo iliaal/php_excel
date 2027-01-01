@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Stream-based workbook, partial workbook, metadata and picture reads stop and close the source when PHP reports a pending memory-limit error, rather than continuing to allocate until the process exits without running shutdown functions. This affects deferred-OOM PHP engines; `loadInfo()` stream support requires LibXL 5.0.1+.
+- A queued PHP memory-limit error while copying the native workbook save buffer now stops stream-based saves before opening, creating or replacing the destination. The shared buffer copy also stops `getPicture()` before allocating its result array, preventing a deferred error from escalating to a hard process exit. The native-buffer borrow state is cleared before returning.
 
 ### Performance
 - Bulk sheet reads cache the last thirty-two successful distinct date serial
