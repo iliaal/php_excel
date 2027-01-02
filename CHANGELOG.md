@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- A pending memory-limit error during an Excel cell read now stops before allocating result buckets, copying an empty-row template or constructing a format wrapper. Bulk readers free the partial result, and a single-cell read leaves the format out-parameter unchanged. Shutdown functions can run on deferred-OOM PHP engines.
 - Staged workbook saves no longer replace an existing destination or create a new one after PHP queues a memory-limit error during staging, including plain local paths and stream-based atomic saves. The completed temporary file is discarded instead, and a pending error cannot trigger the non-atomic direct-write fallback. This applies on PHP engines with deferred memory-limit errors.
 - Stream-based workbook, partial workbook, metadata and picture reads stop and close the source when PHP reports a pending memory-limit error, rather than continuing to allocate until the process exits without running shutdown functions. This affects deferred-OOM PHP engines; `loadInfo()` stream support requires LibXL 5.0.1+.
 - A queued PHP memory-limit error while copying the native workbook save buffer now stops stream-based saves before opening, creating or replacing the destination. The shared buffer copy also stops `getPicture()` before allocating its result array, preventing a deferred error from escalating to a hard process exit. The native-buffer borrow state is cleared before returning.

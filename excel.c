@@ -5647,7 +5647,7 @@ static zend_always_inline void php_excel_set_read_text(zval *val, const char *s,
  * Date probing stays in both modes:
  * IsDate/unpack determines the returned value (timestamp vs double), so
  * skipping it would change results instead of just saving work. */
-static int php_excel_read_cell_with_type(int cell_type, int row, int col, zval *val, SheetHandle sheet, BookHandle book, excel_book_object *book_obj, FormatHandle *format, bool read_formula, php_excel_read_date_cache *date_cache)
+static int php_excel_read_cell_impl(int cell_type, int row, int col, zval *val, SheetHandle sheet, BookHandle book, excel_book_object *book_obj, FormatHandle *format, bool read_formula, php_excel_read_date_cache *date_cache)
 {
 	const char *s;
 	FormatHandle scratch;
@@ -5723,6 +5723,17 @@ static int php_excel_read_cell_with_type(int cell_type, int row, int col, zval *
 	return 0;
 }
 
+#define PHP_EXCEL_READ_OOM (-2)
+
+/* A cell's text allocation can queue OOM before the caller allocates its
+ * result buckets, duplicates a row template or creates a format wrapper.
+ * All callers own and free the partial value on this distinct status. */
+static zend_always_inline int php_excel_read_cell_with_type(int cell_type, int row, int col, zval *val, SheetHandle sheet, BookHandle book, excel_book_object *book_obj, FormatHandle *format, bool read_formula, php_excel_read_date_cache *date_cache)
+{
+	int rc = php_excel_read_cell_impl(cell_type, row, col, val, sheet, book, book_obj, format, read_formula, date_cache);
+	return UNEXPECTED(php_excel_oom_pending()) ? PHP_EXCEL_READ_OOM : rc;
+}
+
 static int php_excel_read_cell(int row, int col, zval *val, SheetHandle sheet, BookHandle book, excel_book_object *book_obj, FormatHandle *format, bool read_formula, php_excel_read_date_cache *date_cache)
 {
 	return php_excel_read_cell_with_type(xlSheetCellType(sheet, row, col), row, col, val, sheet, book, book_obj, format, read_formula, date_cache);
@@ -5733,6 +5744,10 @@ static int php_excel_read_cell(int row, int col, zval *val, SheetHandle sheet, B
  * handlers, and read() clears its format out-param after this warning. */
 static void php_excel_warn_read_failure(int read_rc, zend_long row, zend_long col, BookHandle book)
 {
+	if (read_rc == PHP_EXCEL_READ_OOM) {
+		/* The queued memory-limit error is raised by the engine. */
+		return;
+	}
 	if (read_rc < 0) {
 		php_error_docref(NULL, E_WARNING, "Failed to convert Excel date to timestamp");
 	} else {
@@ -6286,6 +6301,10 @@ EXCEL_METHOD(Sheet, read)
 
 	{
 		int read_rc = php_excel_read_cell(row, col, return_value, sheet, book, book_obj, oformat ? &format : NULL, read_formula, NULL);
+		if (read_rc == PHP_EXCEL_READ_OOM) {
+			zval_ptr_dtor(return_value);
+			RETURN_FALSE;
+		}
 		if (read_rc != 1) {
 			php_excel_warn_read_failure(read_rc, row, col, book);
 			/* Clear the out-param last: it can run a userland destructor, so
