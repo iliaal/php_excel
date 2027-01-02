@@ -68,6 +68,11 @@ EXPECTED_LIVE_BY_READER = {
     # Copy owns a zend_string rather than a zval array; 328_native_buffer_deferred_oom.phpt
     # checks that a pending fatal leaves the save destination unchanged.
     "php_excel_copy_native_buffer": [[]],
+    # Staged save guards own path/stream/string state, not partial zval arrays.
+    # PHPT 329 checks destination preservation and staging cleanup.
+    "php_excel_wrapper_rename": [[]],
+    "php_excel_save_to_local": [[]],
+    "php_excel_save_to_stream": [[], []],
     "getAllFormats": [["return_value"]],
     "readRow": [["return_value"]],
     "readCol": [["return_value"]],
