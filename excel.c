@@ -2209,7 +2209,10 @@ static bool php_excel_wrapper_rename(zend_string *from, zend_string *to)
 {
 	php_stream_wrapper *wrapper = php_stream_locate_url_wrapper(ZSTR_VAL(from), NULL, 0);
 
-	if (!wrapper || !wrapper->wops || !wrapper->wops->rename) {
+	/* A completed staging write is not permission to replace the target
+	 * after PHP has queued a memory-limit fatal. Both save paths use this
+	 * final commit boundary. */
+	if (UNEXPECTED(php_excel_oom_pending()) || !wrapper || !wrapper->wops || !wrapper->wops->rename) {
 		return false;
 	}
 	return wrapper->wops->rename(wrapper, ZSTR_VAL(from), ZSTR_VAL(to), REPORT_ERRORS, NULL);
@@ -3085,7 +3088,9 @@ static void php_excel_save_to_local(INTERNAL_FUNCTION_PARAMETERS, zval *object, 
 		php_excel_unlink_staging_or_warn(tmp_name);
 		zend_string_release(tmp_name);
 		zend_string_release(destination);
-		php_error_docref(NULL, E_WARNING, "Could not replace destination with completed temporary file; destination left unchanged");
+		if (!php_excel_oom_pending()) {
+			php_error_docref(NULL, E_WARNING, "Could not replace destination with completed temporary file; destination left unchanged");
+		}
 		RETURN_FALSE;
 	}
 
@@ -3228,6 +3233,10 @@ static void php_excel_save_to_stream(INTERNAL_FUNCTION_PARAMETERS, zend_string *
 			zend_string_release(owned_contents);
 			RETURN_THROWS();
 		}
+		if (UNEXPECTED(php_excel_oom_pending())) {
+			zend_string_release(owned_contents);
+			RETURN_FALSE;
+		}
 		if (wrapper_has_rename) {
 			zend_string_release(owned_contents);
 			php_error_docref(NULL, E_WARNING, "Could not replace destination with the completed temporary file; destination left unchanged");
@@ -3238,6 +3247,10 @@ static void php_excel_save_to_stream(INTERNAL_FUNCTION_PARAMETERS, zend_string *
 
 	/* Wrapper cannot stage/rename: write directly. A short write here is
 	 * inherently non-atomic and may leave the target truncated. */
+	if (UNEXPECTED(php_excel_oom_pending())) {
+		zend_string_release(owned_contents);
+		RETURN_FALSE;
+	}
 	stream = php_stream_open_wrapper(ZSTR_VAL(filename_zs), "wb", REPORT_ERRORS, NULL);
 
 	if (!stream) {
