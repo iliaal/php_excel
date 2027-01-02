@@ -73,6 +73,8 @@ EXPECTED_LIVE_BY_READER = {
     "php_excel_wrapper_rename": [[]],
     "php_excel_save_to_local": [[]],
     "php_excel_save_to_stream": [[], []],
+    # After a cell read, the caller owns the value and partial result.
+    "php_excel_read_cell_with_type": [[]],
     "getAllFormats": [["return_value"]],
     "readRow": [["return_value"]],
     "readCol": [["return_value"]],

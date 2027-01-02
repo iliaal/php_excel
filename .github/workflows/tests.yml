@@ -402,8 +402,23 @@ jobs:
               fwrite(STDERR, "excel extension did not load under ASAN\n");
               exit(1);
             }
+            if (!PHP_DEBUG || ini_get("memory_hard_limit_percent") === false ||
+                getenv("USE_ZEND_ALLOC") !== "0" || getenv("USE_TRACKED_ALLOC") !== "1" ||
+                memory_get_usage(true) <= 0) {
+              fwrite(STDERR, "debug deferred tracked allocator unavailable\n");
+              exit(1);
+            }
+            echo "Debug deferred tracked allocator ready\n";
           '
           set -o pipefail
+          # Run the reached cell-allocation fixture explicitly on debug PHP as
+          # well as in the suite, so a skipped or unexercised OOM is not green.
+          /tmp/php-asan/bin/php run-tests.php --show-diff --asan -g PASS,FAIL,BORK,LEAK,XLEAK,SKIP \
+            tests/330_cell_read_deferred_oom.phpt 2>&1 | tee /tmp/cell-oom-test.txt
+          if ! grep -qP 'Tests passed\s*:\s*1\b' /tmp/cell-oom-test.txt; then
+            echo "::error::Deferred cell OOM regression did not pass under debug ASAN"
+            exit 1
+          fi
           /tmp/php-asan/bin/php run-tests.php --show-diff --asan -g FAIL,BORK,LEAK,XLEAK tests/ 2>&1 | tee /tmp/test-output.txt
           RUN_STATUS=${PIPESTATUS[0]}
           if [ "$RUN_STATUS" -ne 0 ]; then
